@@ -33,7 +33,7 @@ Schedules run on the controller without internet once programed.
 
 ### Dashboard
 
-See which zones are running, what is scheduled next, current weather and any watering delays. Start or stop watering from here.
+See which zones are running, what is scheduled next, current weather, tank reserve, the global runtime factor and any watering delays. Start or stop watering from here.
 
 <img width="648" height="934" alt="image" src="https://github.com/user-attachments/assets/f4d12fca-5c51-458e-a044-fd8e81b27ed3" />
 
@@ -71,7 +71,7 @@ For example, a 10-minute run with the default 20% Hot increase and 5% wet soil r
 
 **Zone adjustments:** Each zone can use the global temperature percentages, opt out of runtime adjustments, or set custom Cool, Hot and Very Hot percentages. The rain and wet-soil skip limits still protect zones that opt out. **Minimum Adjusted Runtime** prevents shortening below the selected number of minutes, without lengthening a shorter programmed run. Set it to **0** to allow the full reduction. A skipped run stays skipped regardless of the minimum.
 
-**Run Time 2 temperature rule (v3.3.4):** Turn on this option in Smart Watering and set a threshold to allow the second scheduled start only when the selected Temperature Basis is *above* it. An unavailable temperature skips that second start. The rule applies to every zone with Start 2 enabled. The first scheduled start and manual watering are unaffected. Turning Smart Watering off also disables this temperature rule.
+**Run Time 2 temperature rule (v3.3.6):** Turn on this option in Smart Watering and set a threshold to allow the second scheduled start only when the selected Temperature Basis is *above* it. An unavailable temperature skips that second start. When it runs, Run Time 2 uses its saved duration exactly; rain and wet-soil skip rules still apply. The rule applies to every zone with Start 2 enabled. The first scheduled start and manual watering are unaffected. Turning Smart Watering off also disables this temperature rule.
 
 ### Weather delays
 

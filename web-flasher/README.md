@@ -11,6 +11,12 @@ Goto: https://numerik11.github.io/ESP32-Irrigation-Controller/web-flasher/
 
 ## Use
 
+### Version 3.3.6: saved Run Time 2 and Home runtime factor
+
+When the Run Time 2 temperature rule permits a second scheduled run, it uses
+the saved Run Time 2 exactly. Rain and wet-soil skip rules still apply. The Home
+page now shows the live Global Runtime Factor beside Tank Reserve.
+
 ### Version 3.3.5: calibrated moisture and gentler dry-soil boost
 
 Open-Meteo 0-1 cm water volume is converted to wetness using the points

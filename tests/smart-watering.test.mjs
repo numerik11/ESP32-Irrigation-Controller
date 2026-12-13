@@ -104,7 +104,11 @@ test('Run Time 2 requires temperature above its threshold only while Smart Water
   const enabled={smartRunTime2TempEnabled:true};
   assert.equal(firmware({...enabled,todayMax_C:30}).smartRunTime2Allowed(2),false);
   assert.equal(firmware({...enabled,todayMax_C:29.9}).smartWateringDurationForSlot(0,2),0);
-  assert.ok(firmware({...enabled,todayMax_C:30.1}).smartWateringDurationForSlot(0,2)>0);
+  const hot=firmware({...enabled,todayMax_C:34.2,durationForSlot:(_,slot)=>slot===2?600:1800});
+  assert.equal(hot.smartWateringDurationForSlot(0,2),600,'second run uses its saved ten minutes');
+  assert.equal(hot.smartWateringDurationForSlot(0,1),2250,'first run still uses Smart Watering adjustment');
+  assert.equal(firmware({...enabled,todayMax_C:34.2,last24hActualRain:()=>6}).smartWateringDurationForSlot(0,2),0,'rain skip still applies');
+  assert.equal(firmware({...enabled,todayMax_C:34.2,moisturePercent:()=>60}).smartWateringDurationForSlot(0,2),0,'wet-soil skip still applies');
   assert.equal(firmware({...enabled,todayMax_C:NaN}).smartWateringDurationForSlot(0,2),0);
   assert.ok(firmware({...enabled,todayMax_C:29.9}).smartWateringDurationForSlot(0,1)>0);
   assert.ok(firmware({...enabled,smartWateringEnabled:false,todayMax_C:29.9}).smartWateringDurationForSlot(0,2)>0);

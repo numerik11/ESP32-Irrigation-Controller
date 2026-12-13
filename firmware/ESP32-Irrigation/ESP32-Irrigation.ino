@@ -57,7 +57,7 @@ extern "C" {
 // ---------- Hardware ----------
 static const char kFirmwareSignature[] __attribute__((used)) =
   "Original author: Beau Kaczmarek - https://github.com/numerik11/ESP32-Irrigation-Controller";
-static const char kFirmwareVersion[] = "3.3.5";
+static const char kFirmwareVersion[] = "3.3.6";
 static const char kFirmwareBuildDate[] = __DATE__ " " __TIME__;
 static const char kUpdateReportUrl[] =
   "https://irrigation-update-counter.beaukacz86.workers.dev/v1/report";
@@ -2111,6 +2111,8 @@ static unsigned long smartWateringDurationForSlot(int z, int slot) {
   if (!smartWateringEnabled || base == 0) return base;
 
   const float factor = smartFactorForZone(z);
+  // The temperature-triggered second run uses its saved time. Smart skip rules still apply.
+  if (slot == 2 && smartRunTime2TempEnabled) return factor <= 0.0f ? 0 : base;
   return smartLimitRuntime(base, factor, smartMinimumMin, min(smartMaximumIncreasePct, 100));
 }
 
@@ -7007,6 +7009,8 @@ void handleRoot() {
   if (cityName == "") cityName = "-";
 
   const int    tankPct   = tankPercent();
+  const float  globalSmartFactor = smartWateringFactor();
+  const int    globalRuntimePct = smartWateringEnabled ? (int)lroundf(globalSmartFactor * 100.0f) : 100;
   const int    rssi      = WiFi.RSSI();
   const String rssiLabel = wifiSignalQuality(rssi);
   const String causeText = rainDelayCauseText();
@@ -7387,7 +7391,7 @@ void handleRoot() {
   html += F("@media(max-width:720px){.wrap{padding:0 10px;margin:10px auto}.nav .meta{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.pill,#themeBtn{width:100%;min-width:0}.hero-shell{padding:13px}.hero-mini-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dash-nav{top:8px;overflow:auto;flex-wrap:nowrap}.summary-card{grid-column:span 12}.weather-card .summary-metric-grid,.next-card .summary-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:13px}}");
   html += F("@media(max-width:440px){.nav .meta{grid-template-columns:1fr}.hero-actions{grid-template-columns:1fr}.hero-mini-grid{grid-template-columns:1fr}.weather-card .summary-metric-grid,.next-card .summary-metric-grid{grid-template-columns:1fr}.next-card .metric-wide{grid-column:auto}.condition-wrap,.wind-compass-wrap{align-items:flex-start}.days-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}");
   flush();
-  html += F(".dash-head{margin:12px 0;padding:14px;border-top:3px solid var(--primary);box-shadow:var(--shadow)}.dash-head-top{display:flex;align-items:center;justify-content:space-between;gap:14px}.dash-head-copy{min-width:0}.dash-head-title{margin:2px 0 5px;font-size:1.35rem;line-height:1.15;letter-spacing:0}.dash-head-context{display:flex;align-items:center;gap:7px;flex-wrap:wrap;color:var(--muted);font-size:.82rem;font-weight:700}.dash-head-context a{color:var(--ink)}.dash-head-actions{display:flex;gap:7px;flex:0 0 auto}.dash-head-actions .btn{padding:8px 11px;min-width:0}.dash-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px;border:1px solid var(--line);border-radius:7px;overflow:hidden}.dash-metric{min-width:0;padding:9px 11px;background:var(--panel);border-left:1px solid var(--line)}.dash-metric:first-child{border-left:0}.dash-metric-k{display:block;color:var(--muted);font-size:.65rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase}.dash-metric-v{display:block;margin-top:3px;font-size:1.03rem;font-weight:800;line-height:1.12;overflow-wrap:anywhere}.dash-metric-sub{display:block;margin-top:3px;color:var(--muted);font-size:.74rem;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dash-metric-weather{display:flex;align-items:center;gap:6px}.dash-head+.dash-nav{margin-top:0}@media(max-width:760px){.dash-head-top{align-items:flex-start;flex-direction:column}.dash-head-actions{width:100%}.dash-head-actions .btn{flex:1;text-align:center}.dash-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.dash-metric:nth-child(3){border-left:0;border-top:1px solid var(--line)}.dash-metric:nth-child(4){border-top:1px solid var(--line)}}@media(max-width:440px){.dash-head-title{font-size:1.2rem}.dash-head-context{align-items:flex-start;flex-direction:column;gap:3px}.dash-head-actions .btn{padding:8px 6px;font-size:.82rem}.dash-metric{padding:8px}.dash-metric-v{font-size:.94rem}}");
+  html += F(".dash-head{margin:12px 0;padding:14px;border-top:3px solid var(--primary);box-shadow:var(--shadow)}.dash-head-top{display:flex;align-items:center;justify-content:space-between;gap:14px}.dash-head-copy{min-width:0}.dash-head-title{margin:2px 0 5px;font-size:1.35rem;line-height:1.15;letter-spacing:0}.dash-head-context{display:flex;align-items:center;gap:7px;flex-wrap:wrap;color:var(--muted);font-size:.82rem;font-weight:700}.dash-head-context a{color:var(--ink)}.dash-head-actions{display:flex;gap:7px;flex:0 0 auto}.dash-head-actions .btn{padding:8px 11px;min-width:0}.dash-metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin-top:12px;border:1px solid var(--line);border-radius:7px;overflow:hidden}.dash-metric{min-width:0;padding:9px 11px;background:var(--panel);border-left:1px solid var(--line)}.dash-metric:first-child{border-left:0}.dash-metric-k{display:block;color:var(--muted);font-size:.65rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase}.dash-metric-v{display:block;margin-top:3px;font-size:1.03rem;font-weight:800;line-height:1.12;overflow-wrap:anywhere}.dash-metric-sub{display:block;margin-top:3px;color:var(--muted);font-size:.74rem;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dash-metric-weather{display:flex;align-items:center;gap:6px}.dash-head+.dash-nav{margin-top:0}@media(max-width:760px){.dash-head-top{align-items:flex-start;flex-direction:column}.dash-head-actions{width:100%}.dash-head-actions .btn{flex:1;text-align:center}.dash-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.dash-metric:nth-child(3){border-left:0}.dash-metric:nth-child(n+3){border-top:1px solid var(--line)}.dash-metric:nth-child(5){grid-column:1/-1;border-left:0}}@media(max-width:440px){.dash-head-title{font-size:1.2rem}.dash-head-context{align-items:flex-start;flex-direction:column;gap:3px}.dash-head-actions .btn{padding:8px 6px;font-size:.82rem}.dash-metric{padding:8px}.dash-metric-v{font-size:.94rem}}");
   // Controller summary visual hierarchy
   html += F(".summary-shell{position:relative;padding:10px;overflow:hidden;background:linear-gradient(135deg,rgba(37,99,235,.055),rgba(8,145,178,.025) 46%,rgba(96,165,250,.045));border-color:var(--line)}");
   html += F(".summary-shell::before{content:'';position:absolute;inset:0 0 auto;height:3px;background:linear-gradient(90deg,#1e40af,#2563eb 48%,#60a5fa)}");
@@ -7475,6 +7479,11 @@ void handleRoot() {
   html += String(tankPct);
   html += F("%</span><span class='dash-metric-sub' id='heroTankSub'>");
   html += sourceModeText();
+  html += F("</span></div>");
+  html += F("<div class='dash-metric'><span class='dash-metric-k'>Global Runtime Factor</span><span class='dash-metric-v' id='heroSmartFactorValue'>");
+  html += String(globalRuntimePct);
+  html += F("%</span><span class='dash-metric-sub' id='heroSmartFactorSub'>Smart Watering ");
+  html += smartWateringEnabled ? F("on") : F("off");
   html += F("</span></div>");
   html += F("<div class='dash-metric'><span class='dash-metric-k'>Next Start</span><span class='dash-metric-v' id='heroNextValue'>");
   html += nextWaterLabel;
@@ -7946,6 +7955,7 @@ function updateDaylightCards(st){
   html += F("(function(){ const note=document.getElementById('smartNote'); const status=document.getElementById('smartStatusText'); const factor=document.getElementById('smartFactorText'); const skip=document.getElementById('smartSkipText'); const moisture=document.getElementById('smartMoistureText');");
   html += F("const enabled=!!st.smartWatering; const pct=(typeof st.smartFactor==='number')?Math.round(st.smartFactor*100):100;");
   html += F("if(note) note.classList.toggle('is-disabled',!enabled); if(status) status.textContent=enabled?'Enabled':'Disabled'; if(factor) factor.textContent=(enabled?pct:100)+'%';");
+  html += F("const heroFactor=document.getElementById('heroSmartFactorValue'); const heroFactorSub=document.getElementById('heroSmartFactorSub'); if(heroFactor) heroFactor.textContent=(enabled?pct:100)+'%'; if(heroFactorSub) heroFactorSub.textContent=enabled?'Smart Watering on':'Smart Watering off';");
   html += F("if(skip) skip.textContent=(enabled&&pct<=0)?' - global rules skip starts; zone overrides may differ':'';");
   html += F("if(moisture){ if(!st.moistureEnabled) moisture.textContent='Disabled'; else if(typeof st.moisturePct!=='number'||st.moisturePct<0) moisture.textContent='No valid reading'; else moisture.textContent=Math.round(st.moisturePct)+(st.moistureSource==='meteo'?'% (Moisture from last rain)':'% wet')+(st.moistureSkip?' - skip active':''); }");
   html += F("})();");
@@ -8415,7 +8425,7 @@ void handleSetupPage() {
   html += F("</select><small>Forecast maximum is recommended for early-morning watering. If the selected forecast is unavailable, no temperature adjustment is applied.</small></div>");
   html += F("<div class='row switchline'><label for='smartRunTime2TempEnabled'>Run Time 2 temperature rule</label><input id='smartRunTime2TempEnabled' type='checkbox' name='smartRunTime2TempEnabled' ");
   html += (smartRunTime2TempEnabled ? "checked" : "");
-  html += F("><small>Only start the second scheduled run when the selected Temperature Basis is above the threshold. A missing temperature skips Run Time 2.</small></div>");
+  html += F("><small>Only start the second scheduled run when the selected Temperature Basis is above the threshold. It uses the saved Run Time 2 without Smart Watering duration adjustments; rain and wet-soil skips still apply. A missing temperature skips Run Time 2.</small></div>");
   html += F("<div class='row'><label for='smartRunTime2AboveTemp'>Run Time 2 above (<span data-temp-unit>");
   html += temperatureUnitChar();
   html += F("</span>)</label><input id='smartRunTime2AboveTemp' class='in-sm' required data-smart-temp type='number' step='0.1' name='smartRunTime2AboveTemp' value='");
