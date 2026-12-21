@@ -22,7 +22,12 @@ function browser(fetch) {
   const listeners = {};
   let timerId = 0;
   const context = vm.createContext({
-    fetch, AbortController, document: { hidden: false },
+    fetch, AbortController, document: {
+      hidden: false,
+      querySelector: () => ({}),
+      querySelectorAll: () => [],
+      addEventListener(name, fn) { listeners[name] = fn; },
+    },
     setTimeout(fn, ms) { timers.set(++timerId, { fn, ms }); return timerId; },
     clearTimeout(id) { timers.delete(id); },
     window: { addEventListener(name, fn) { listeners[name] = fn; } },
@@ -95,4 +100,20 @@ test('Changing timezone during an HTTP save configures SNTP without waiting for 
   assert.equal(delays, 0);
   applyTimezoneAndSNTP(true);
   assert.equal(delays, 50, 'startup can still wait for initial time sync');
+});
+
+test('Setup only polls for visible live readings', async () => {
+  const { context, timers, listeners } = browser(() => assert.fail('unexpected request'));
+  const calls = [];
+  context.loadTftStatus = () => calls.push('display');
+  context.loadMoistureStatus = () => calls.push('moisture');
+  context.document.querySelector = () => null;
+  await context.refreshSetupStatus();
+  assert.equal(timers.size, 0);
+  context.document.querySelector = selector => selector.includes('smart-card');
+  await context.refreshSetupStatus();
+  assert.deepEqual(calls, ['moisture']);
+  context.document.hidden = true;
+  await listeners.visibilitychange();
+  assert.equal(timers.size, 0);
 });

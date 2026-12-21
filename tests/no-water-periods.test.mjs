@@ -45,7 +45,8 @@ test('automatic start paths check periods before wind queueing',()=>{
   const start=extractFunction(source,'turnOnZone');
   assert.ok(start.indexOf('noWaterPeriodActiveNow()')<start.indexOf('if (windBlocksZone(z))'));
   const due=extractFunction(source,'shouldStartZone');
-  assert.ok(due.indexOf('lastCheckedMinute[zone] = mn')<due.indexOf('noWaterPeriodActiveNow()'));
+  const claimed = due.indexOf('lastMinute = minuteKey');
+  assert.ok(claimed >= 0 && claimed < due.indexOf('noWaterPeriodActiveNow()'));
   assert.ok(extractFunction(source,'loop').includes('tickIrrigationControl();'));
   assert.ok(extractFunction(source,'tickIrrigationControl').includes('enforceNoWaterPeriod();'));
 });

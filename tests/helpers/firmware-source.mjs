@@ -104,6 +104,9 @@ export function compileFirmwareFunctions(source, names, globals = {}, options = 
     .join("\n\n");
 
   javascript = javascript
+    // Model the optional String output parameter with a mutable object.
+    .replace(/\*reason\s*=/g, "reason.value =")
+    .replace(/\bString\((\w+), 1\)/g, "Number($1).toFixed(1)")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/\/\/[^\n]*/g, "")
     .replace(/^\s*#.*$/gm, "")

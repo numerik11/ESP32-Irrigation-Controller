@@ -173,3 +173,21 @@ test('setup temperature ranges and validation update without a runtime preview',
   assert.equal(range.textContent,'');
   assert.ok(fields.smartHotTemp.error);
 });
+
+test('Global runtime explains the effective skip without changing the factor', () => {
+  for (const [inputs, expected] of [
+    [{rainNext24h_mm:5.1}, 'Forecast 5.1 mm / limit 5.0 mm'],
+    [{last24hActualRain:()=>6, rainNext24h_mm:8}, 'Rain recorded 6.0 mm / limit 5.0 mm'],
+    [{moisturePercent:()=>60}, 'Moisture 60% / limit 60%'],
+    [{smartSeasonalPct:0}, 'Seasonal setting is 0%'],
+  ]) {
+    const app = firmware(inputs);
+    const reason = {};
+    assert.equal(app.smartFactorForZone(-1, reason), 0);
+    assert.equal(reason.value, expected);
+    assert.equal(app.smartWateringFactor(), 0);
+  }
+  const reason = {};
+  assert.ok(firmware({rainNext24h_mm:5}).smartFactorForZone(-1, reason) > 0);
+  assert.equal(reason.value, undefined);
+});
