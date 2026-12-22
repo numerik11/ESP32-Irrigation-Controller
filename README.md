@@ -35,25 +35,29 @@ Schedules run on the controller without internet once programed.
 
 See which zones are running, what is scheduled next, current weather, tank reserve, the global runtime factor and any watering delays. Start or stop watering from here.
 
-<img width="648" height="934" alt="image" src="https://github.com/user-attachments/assets/f4d12fca-5c51-458e-a044-fd8e81b27ed3" />
+<img width="737" height="856" alt="image" src="https://github.com/user-attachments/assets/78171ce0-032e-4468-92cb-61fcb47dc339" />
 
 ### Setup
 
 Change your watering schedules, outputs, weather rules and optional features.
 
-![Irrigation controller setup page](https://github.com/user-attachments/assets/446509b8-eeec-40c7-93b4-62bde1730a58)
+![Irrigation controller setup page](<img width="726" height="741" alt="image" src="https://github.com/user-attachments/assets/ecb9c53c-8f33-4fca-8251-fe1b3beed01d" />
+)
 
 ### Events
 
 Review watering activity and find out why a run was delayed or skipped. You can also download the log as a CSV file.
 
-![Irrigation event log](https://github.com/user-attachments/assets/1bc1d7e9-1449-4f20-a51b-a0eaa4b347e2)
+
+![Irrigation event log](<img width="741" height="649" alt="image" src="https://github.com/user-attachments/assets/3baafad6-8d98-4765-930e-a2d28dda0b30" />)
 
 ## Watering schedules
 
 Open **Program Watering Times** on the Home page to set each zone's watering days and **two start times**, each with its own duration.
 
-<img width="777" height="846" alt="image" src="https://github.com/user-attachments/assets/b39b3732-15fb-40ca-a5df-2bc8986acbe2" />
+
+<img width="724" height="842" alt="image" src="https://github.com/user-attachments/assets/1452fc2e-2873-4793-807c-2ee0704f8f39" />
+
 
 ### Smart Watering
 
