@@ -66,7 +66,7 @@ Enable **Smart Watering** in **Setup** to adjust scheduled and manual run times 
 
 **Rain:** Any measured rain in the last 24 hours up to the actual-rain skip threshold applies the configured Light Rain runtime adjustment (30% shorter by default). A run is skipped when actual rainfall or the next 24-hour forecast is *above* its configured skip threshold. The forecast does not otherwise shorten the duration.
 
-**Ground moisture:** Enable the moisture input and choose a physical probe or Open-Meteo surface soil moisture. Open-Meteo's 0-1 cm water-volume reading is converted to wetness: 1% volume = 0% wet, 8% = 5%, 18% = 25%, 23% = 50%, and 36% = 100%. Values between those points are scaled smoothly. The raw volume and calculated wetness are both shown in Setup.
+**Ground moisture:** Enable the moisture input and choose a physical probe or Open-Meteo surface soil moisture. Open-Meteo's raw volume and calculated wetness are both shown in Setup.
 
 **Moisture runtime adjustment:** Dry Soil Extra Runtime adds up to 30% by default at 0% wet and fades to zero by 25% wet. The bonus can be set from 0% to 100%. Wetter soil progressively shortens the weather-adjusted runtime; with the default 60% wet skip level, 50% wet keeps about half the runtime, and 60% wet or higher skips the run. This skip level starts at about 26% Open-Meteo water volume, preserving the previous trigger point. An unavailable reading leaves runtime unchanged. Dry and hot increases combine, but the final duration cannot exceed twice the programmed time.
 
@@ -74,7 +74,7 @@ For example, a 10-minute run with the default 20% Hot increase and 5% wet soil r
 
 **Zone adjustments:** Each zone can use the global temperature percentages, opt out of runtime adjustments, or set custom Cool, Hot and Very Hot percentages. The rain and wet-soil skip limits still protect zones that opt out. **Minimum Adjusted Runtime** prevents shortening below the selected number of minutes, without lengthening a shorter programmed run. Set it to **0** to allow the full reduction. A skipped run stays skipped regardless of the minimum.
 
-**Run Time 2 temperature rule (v3.3.6):** Turn on this option in Smart Watering and set a threshold to allow the second scheduled start only when the selected Temperature Basis is *above* it. An unavailable temperature skips that second start. When it runs, Run Time 2 uses its saved duration exactly; rain and wet-soil skip rules still apply. The rule applies to every zone with Start 2 enabled. The first scheduled start and manual watering are unaffected. Turning Smart Watering off also disables this temperature rule.
+**Run Time 2 temperature rule:** if enabled set threshold to allow the second scheduled start only when the selected Temperature Basis is *above* it. An unavailable temperature skips that second start. When it runs, Run Time 2 uses its saved duration (no smart watering time added); rain rules still apply. The rule applies to every zone with Start 2 enabled. The first scheduled start and manual watering are unaffected. Turning Smart Watering off also disables this temperature rule.
 
 ### Weather delays
 
