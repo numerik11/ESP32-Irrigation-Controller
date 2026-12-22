@@ -41,15 +41,14 @@ See which zones are running, what is scheduled next, current weather, tank reser
 
 Change your watering schedules, outputs, weather rules and optional features.
 
-![Irrigation controller setup page](<img width="726" height="741" alt="image" src="https://github.com/user-attachments/assets/ecb9c53c-8f33-4fca-8251-fe1b3beed01d" />
-)
+<img width="726" height="741" alt="image" src="https://github.com/user-attachments/assets/ecb9c53c-8f33-4fca-8251-fe1b3beed01d" />
 
 ### Events
 
 Review watering activity and find out why a run was delayed or skipped. You can also download the log as a CSV file.
 
 
-![Irrigation event log](<img width="741" height="649" alt="image" src="https://github.com/user-attachments/assets/3baafad6-8d98-4765-930e-a2d28dda0b30" />)
+<img width="741" height="649" alt="image" src="https://github.com/user-attachments/assets/3baafad6-8d98-4765-930e-a2d28dda0b30" />
 
 ## Watering schedules
 
