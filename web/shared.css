@@ -1,10 +1,21 @@
-:root{--accent:#08776b;--surface:#fff;--text:#152d3b;--edge:#d5e1e6;--wash:#f1f6f8;--tint:#e2f3ef}
-:root[data-theme=dark]{--accent:#69ddc5;--surface:#142535;--text:#ecf4fa;--edge:#344859;--wash:#0b1724;--tint:#193c41}
+:root{--accent:#2563eb;--surface:#fff;--text:#000;--banner:#cfe4ff;--button:#81b8ff;--danger:#ffb8c2;--wash:#f2f6ff;--edge:#d5e1e6;--tint:#e3efff}
+:root[data-theme=dark]{--accent:#87bbff;--surface:#101e35;--text:#fff;--banner:#123b7c;--button:#1d55bd;--danger:#ae233b;--edge:#344859;--wash:#081326;--tint:#1c365e}
 html body,html[data-theme] body{background:var(--wash);color:var(--text);font:15px/1.45 system-ui,'Segoe UI',sans-serif;font-variant-numeric:tabular-nums}
 html body .card,html[data-theme] body .card{border:1px solid var(--edge);border-radius:14px;background:var(--surface);box-shadow:0 2px 5px #0b233309}
-html body .nav,html[data-theme] .page-head{background:#12334b;color:#fff;border:0;box-shadow:none;backdrop-filter:none}
+html body .nav,html[data-theme] .page-head{background:var(--banner);color:var(--text);border:0;box-shadow:none;backdrop-filter:none}
 html body :focus-visible{outline:3px solid #ef9c29;outline-offset:3px}
 html body input[type=search],html body .find-bar button,#scanBus{background:var(--surface);color:var(--text);border:1px solid var(--edge);border-radius:9px;padding:10px 12px;font:inherit;min-width:0;min-height:44px;box-sizing:border-box}
-html body .find-bar button,#scanBus{color:var(--accent);font-weight:650;cursor:pointer}
+html body .find-bar button,#scanBus{color:var(--text);font-weight:650;cursor:pointer}
 html body [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){html,html *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+html body{accent-color:#2563eb}
+html body :is(.nav,.page-head,.dash-head-top) :is(.pill,.btn-ghost,.links a,.btn,.btn-secondary),html body #btn-master{background:var(--tint);border:1px solid var(--edge);color:var(--text)}
+html body :is(.nav,.page-head,.dash-head-top) :is(a,button):hover{background:var(--button)}
+html body :is(input,select,textarea)::placeholder{color:var(--text);opacity:.72}
+html body :is(.btn,.btn-alt,.btn-ghost):not(:disabled){color:var(--text)}
+html body :is(.btn,.setup-save):not(.btn-alt,.btn-secondary,.btn-danger,:disabled){background:var(--button)}
+html body .btn.btn-danger:not(:disabled){background:var(--danger)}
+html body :is(.btn,.btn-alt):disabled{background:var(--edge);color:var(--text);opacity:.65}

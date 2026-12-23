@@ -128,7 +128,9 @@ Choose the correct board, click Install, and select the ESP serial port when the
 
 ## Browser OTA
 
-Choose the matching board, then download the application .bin or copy its GitHub firmware URL. Enter the controller's IP address or hostname in the online updater and select **Open controller OTA** to open its /update page in a new tab. The default address is espirrigation.local. Sign in with the OTA password configured on the controller, then upload the file or install from the copied URL.
+Enter the controller's IP address or hostname and select **Open controller OTA**. Sign in as **admin** with the configured OTA password. Check the detected board under **Install from GitHub**, then select **Download and install**. Keep the tab open until the restart is verified. Updating stops watering and clears queued runs.
+
+Older installations may need the **Copy** button for the GitHub link or the matching application file. The 3.3.6 build with one-click installation shares its version number with earlier builds. If you still see a URL field, use it to install this build.
 
 The online updater does not start an OTA installation automatically. The browser must be able to reach the controller's address.
 

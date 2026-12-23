@@ -24,6 +24,7 @@
 #include <ArduinoOTA.h>
 #if ENABLE_OTA
   #include <Update.h>
+  #include <esp_app_desc.h>
 #endif
 #include <WiFiManager.h>
 #include <WiFi.h>
@@ -79,10 +80,11 @@ static const int I2C_SCL_DEFAULT = 9;
 static int i2cSdaPin = I2C_SDA_DEFAULT;
 static int i2cSclPin = I2C_SCL_DEFAULT;
 #ifndef STATUS_PIXEL_PIN
-  #if defined(CONFIG_IDF_TARGET_ESP32S3)
-    #define STATUS_PIXEL_PIN 48   // ESP32-S3 DevKitC-1 onboard WS2812
+  // WS2812 has no readback. Use the board's actual GPIO, not the virtual RGB_BUILTIN pin.
+  #if defined(CONFIG_IDF_TARGET_ESP32S3) && defined(PIN_RGB_LED)
+    #define STATUS_PIXEL_PIN PIN_RGB_LED
   #else
-    #define STATUS_PIXEL_PIN -1   // disable by default on non-S3 targets
+    #define STATUS_PIXEL_PIN -1   // override explicitly on boards without a declared pixel
   #endif
 #endif
 static const uint8_t STATUS_PIXEL_COUNT = 1;
@@ -1354,7 +1356,7 @@ void updateStatusPixel() {
   if (!statusPixelReady) return;
 
   // Default: ready/idle = soft green breathe.
-  uint8_t r = 0, g = statusPixelPulseLevel(1800, 4, 18), b = 0;
+  uint8_t r = 0, g = statusPixelPulseLevel(1800, 1, 18), b = 0;
 
   // Is any zone currently active?
   bool anyZoneOn = false;
@@ -1370,12 +1372,12 @@ void updateStatusPixel() {
   } else if (WiFi.status() != WL_CONNECTED) {
     // Wi-Fi disconnected: violet double flash.
     bool on = statusPixelWindowOn(1100, 0, 120) || statusPixelWindowOn(1100, 180, 120);
-    r = on ? 22 : 1;
+    r = on ? 2 : 0;
     g = 0;
-    b = on ? 14 : 0;
+    b = on ? 1 : 0;
   } else if (anyZoneOn) {
     // Watering in progress: solid blue.
-    r = 0; g = 0; b = 28;
+    r = 0; g = 0; b = 3;
   } else if (!systemMasterEnabled || isPausedNow()) {
     // Master off / pause: red slow pulse.
     r = statusPixelPulseLevel(1400, 2, 26);
@@ -1384,12 +1386,12 @@ void updateStatusPixel() {
   } else if (rainActive || windActive || isBlockedNow()) {
     // Weather / cooldown blocking: amber heartbeat.
     bool on = statusPixelWindowOn(1300, 0, 110) || statusPixelWindowOn(1300, 170, 110);
-    r = on ? 28 : 2;
-    g = on ? 14 : 1;
+    r = on ? 3 : 0;
+    g = on ? 1 : 0;
     b = 0;
   } else if (useGpioFallback) {
     // Fallback mode: teal pulse to distinguish degraded I/O from normal ready.
-    uint8_t level = statusPixelPulseLevel(1500, 4, 22);
+    uint8_t level = statusPixelPulseLevel(1500, 1, 22);
     r = 0;
     g = level;
     b = level / 3;
@@ -2352,6 +2354,34 @@ static void validatePinMap() {
   }
 }
 
+static bool statusPixelPinAvailable(int pin) {
+  if (pin < 0 || pin >= SOC_GPIO_PIN_COUNT || !isValidOutputPin(pin)) return false;
+  const int assigned[] = {LED_PIN, mainsPin, tankPin, powerSupplyPin, tankLevelPin,
+                          rainSensorPin, moisturePin, photoPin, manualSelectPin,
+                          manualStartPin, i2cSdaPin, i2cSclPin, dhtSensorPin};
+  for (int used : assigned) if (pin == used) return false;
+  for (int z = 0; z < zonesCount && z < MAX_ZONES; ++z)
+    if (pin == zonePins[z]) return false;
+  if (displayEnabled && displayUseTft &&
+      (pin == tftSclkPin || pin == tftMosiPin || pin == tftCsPin ||
+       pin == tftDcPin || pin == tftRstPin || pin == tftBlPin)) return false;
+  return true;
+}
+
+static void configureStatusPixel() {
+  if (!statusPixelPinAvailable(STATUS_PIXEL_PIN)) {
+    if (statusPixelReady) statusPixelSet(0, 0, 0);
+    statusPixelReady = false;
+    return;
+  }
+  if (statusPixelReady || !statusPixel.numPixels()) return;
+  statusPixel.begin();
+  // The colour values already limit brightness. Scaling again collapsed the
+  // idle fade to just three distinct green levels.
+  statusPixelReady = true;
+  statusPixelLastColor = UINT32_MAX;
+}
+
 void statusPixelSet(uint8_t r,uint8_t g,uint8_t b) {
   if (!statusPixelReady) return;
   uint32_t color = statusPixel.Color(r,g,b);
@@ -2364,11 +2394,12 @@ void statusPixelSet(uint8_t r,uint8_t g,uint8_t b) {
 uint8_t statusPixelPulseLevel(uint16_t periodMs, uint8_t low, uint8_t high) {
   if (high <= low || periodMs < 2) return high;
   const uint32_t halfPeriod = periodMs / 2U;
-  if (halfPeriod == 0) return high;
   const uint32_t phase = millis() % periodMs;
   const uint32_t ramp = (phase < halfPeriod) ? phase : (periodMs - phase);
-  const uint32_t span = (uint32_t)(high - low);
-  return (uint8_t)(low + ((span * ramp) / halfPeriod));
+  // Smoothstep eases into both endpoints without pausing the control loop.
+  const float t = 1.0f * ramp / halfPeriod;
+  const float fade = t * t * (3.0f - 2.0f * t);
+  return low + lroundf((high - low) * fade);
 }
 
 bool statusPixelWindowOn(uint16_t periodMs, uint16_t startMs, uint16_t widthMs) {
@@ -3208,7 +3239,7 @@ void handleDiagnosticsPage() {
   appendPinRow(F("TFT DC"), pinText(tftDcPin), F("ST7789 data/command"));
   appendPinRow(F("TFT RST"), pinText(tftRstPin), F("-1 means tied to reset or unused"));
   appendPinRow(F("TFT Backlight"), pinText(tftBlPin), g_tftPwmReady ? F("PWM brightness control") : F("-1 means tied on or disabled"));
-  appendPinRow(F("Status Pixel"), pinText(STATUS_PIXEL_PIN), statusPixelReady ? F("WS2812 status LED ready") : F("Not initialized"));
+  appendPinRow(F("Status Pixel"), pinText(STATUS_PIXEL_PIN), statusPixelReady ? F("WS2812 output configured") : F("Not initialized"));
   html += F("</tbody></table></div>");
 
   html += F("<div class='card pin-card'><div class='card-head'><h2>Sensors & Inputs</h2><span class='card-tag'>7 assignments</span></div><table class='pin-table'><thead><tr><th>Assignment</th><th>Pin</th><th>Notes</th></tr></thead><tbody>");
@@ -3272,6 +3303,26 @@ static bool otaUploadStarted = false;
 static bool otaUploadComplete = false;
 static bool otaUploadFailed = false;
 static String otaUploadError;
+// Distinguish two builds with the same release number, and a reinstall of the same image.
+static uint32_t otaBootId;
+static char otaImageId[33];
+
+static void initOtaIdentity() {
+  otaBootId = esp_random();
+  const auto* desc = esp_app_get_description();
+  for (size_t i = 0; i < 16; ++i)
+    snprintf(otaImageId + 2*i, 3, "%02x", desc->app_elf_sha256[i]);
+}
+
+// ESP image header + first segment header + application descriptor magic.
+static const char* otaHeaderError(const uint8_t* data, size_t size) {
+  if (size < 36 || data[0] != 0xe9 || data[1] == 0 || data[1] > 16 ||
+      memcmp(data + 32, "\x32\x54\xcd\xab", 4) != 0)
+    return "Expected an ESP application image. Check the .bin file.";
+  const uint16_t chip = data[12] | (uint16_t(data[13]) << 8);
+  if (chip != CONFIG_IDF_FIRMWARE_CHIP_ID) return "Firmware targets another ESP chip family.";
+  return nullptr;
+}
 
 static bool otaHttpAuthenticate() {
   if (!otaPassword.length()) {
@@ -3294,22 +3345,196 @@ static void handleOtaUpdatePage() {
     server.send(503, "text/plain", "Not enough memory to open page. Please retry.");
     return;
   }
+  server.sendHeader("Cache-Control", "no-store");
   server.setContentLength(CONTENT_LENGTH_UNKNOWN);
   server.send(200, "text/html", "");
-  html += F("<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>");
-  html += F("<title>ESP Irrigation Firmware Update</title><style>:root{color-scheme:light dark;--bg:#eef4fb;--panel:#fff;--ink:#172033;--muted:#66758a;--line:#d8e3ef;--blue:#2563eb;--bad:#b91c1c}@media(prefers-color-scheme:dark){:root{--bg:#0b1220;--panel:#111c2e;--ink:#e7eef9;--muted:#9aa9bd;--line:#293a54;--blue:#60a5fa;--bad:#f87171}}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 'Segoe UI',Arial,sans-serif}.wrap{max-width:680px;margin:0 auto;padding:24px}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px;box-shadow:0 10px 28px rgba(15,23,42,.1)}h1{margin:0 0 8px;font-size:1.55rem}p{color:var(--muted)}.meta{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0}.meta div{border:1px solid var(--line);border-radius:8px;padding:10px}.meta span{display:block;color:var(--muted);font-size:.78rem;text-transform:uppercase;letter-spacing:.06em}input{display:block;width:100%;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);margin:12px 0}button,.link{display:inline-block;border:0;border-radius:8px;padding:11px 15px;background:var(--blue);color:#fff;font-weight:700;text-decoration:none;cursor:pointer}.link{background:transparent;color:var(--blue);border:1px solid var(--line);margin-left:6px}progress{width:100%;height:18px;margin-top:18px}#status{min-height:24px;font-weight:700}.warn{color:var(--bad);font-weight:700;font-size:.9rem}@media(max-width:540px){.wrap{padding:14px}.meta{grid-template-columns:1fr}}</style></head><body><main class='wrap'><section class='card'>");
-  html += F("<h1>Firmware update</h1><p>Upload the application <code>.bin</code> produced with <b>Minimal SPIFFS (Large APPS with OTA)</b>.</p><div class='meta'><div><span>Installed version</span><b>");
-  html += kFirmwareVersion;
-  html += F("</b></div><div><span>Available OTA slot</span><b>");
-  html += String(ESP.getFreeSketchSpace());
-  html += F(" bytes</b></div></div><p class='warn'>Keep power connected. Active valves will be stopped before flash writing starts.</p><form id='uploadForm' method='POST' action='/update' enctype='multipart/form-data'><input id='firmware' type='file' name='firmware' accept='.bin,application/octet-stream' required><button id='uploadButton' type='submit'>Install firmware</button><a class='link' href='/setup'>Back to setup</a><progress id='progress' max='100' value='0' hidden></progress><p id='status'></p></form><form id='urlForm'><label for='firmwareUrl'>GitHub firmware URL</label><input id='firmwareUrl' type='url' placeholder='https://raw.githubusercontent.com/owner/repo/main/firmware.bin' required><p>Use a public GitHub file or raw link to the application .bin for your board. For release assets, download the file and use the upload above.</p><button id='urlButton' type='submit'>Install from GitHub</button></form></section></main><script>");
-  html += F("const OTA_MAX_BYTES="); html += String(ESP.getFreeSketchSpace()); html += F(";");
-  html += F("const form=document.getElementById('uploadForm'),file=document.getElementById('firmware'),button=document.getElementById('uploadButton'),progress=document.getElementById('progress'),status=document.getElementById('status'),urlForm=document.getElementById('urlForm'),urlButton=document.getElementById('urlButton');");
-  html += F("function busy(on){button.disabled=on;urlButton.disabled=on;}");
-  html += F("function uploadFirmware(data){progress.hidden=false;progress.removeAttribute('value');status.textContent='Uploading...';const xhr=new XMLHttpRequest();xhr.open('POST','/update');xhr.upload.onprogress=e=>{if(e.lengthComputable)progress.value=Math.round(e.loaded*100/e.total);};xhr.onload=()=>{status.textContent=xhr.responseText||((xhr.status===200)?'Update installed. Restarting...':'Update failed.');if(xhr.status!==200)busy(false);};xhr.onerror=()=>{status.textContent='Connection lost during upload. Check the controller before retrying.';busy(false);};xhr.send(data);}");
-  html += F("form.addEventListener('submit',e=>{e.preventDefault();if(!file.files.length)return;if(!confirm('Install this firmware and restart the controller?'))return;busy(true);uploadFirmware(new FormData(form));});");
+  html += F(R"OTA(<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Firmware update</title>
+<style>
+:root{color-scheme:light dark;--bg:#f2f6ff;--panel:#fff;--ink:#000;--muted:#000;--banner:#cfe4ff;--action:#81b8ff;--edge:#d6e1e6;--accent:#1d4ed8;--tint:#dcecff;--warn:#854910;--amber:#fff2dc;--bad:#b82139}
+@media(prefers-color-scheme:dark){:root{--bg:#081326;--panel:#101e35;--ink:#fff;--muted:#fff;--banner:#123b7c;--action:#1d55bd;--edge:#2d4857;--accent:#93c5fd;--tint:#183963;--warn:#ffd594;--amber:#3b301f;--bad:#ff9caa}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+main{width:min(940px,100%);margin:auto;padding:24px}nav,nav strong,.row,.mark{display:flex;align-items:center;gap:12px}
+nav{flex-wrap:wrap;margin-bottom:20px;gap:18px}nav strong{margin-right:auto;font-size:17px;letter-spacing:-.4px;gap:8px}
+nav svg{color:var(--accent)}a{color:var(--ink);font-weight:650;text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:4px}a:hover{text-decoration:underline}
+header{background:var(--banner);color:var(--ink);border-radius:18px;padding:26px 28px;position:relative;isolation:isolate;overflow:hidden}
+header:before{content:'';position:absolute;inset:0;z-index:-1;background:repeating-radial-gradient(ellipse 310px 240px at 98% -42%,transparent 0 13px,#5295f738 14px,transparent 15px 21px);mask-image:linear-gradient(135deg,transparent 50%,black)}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,34px);letter-spacing:-1px;line-height:1.25}h2{font-size:20px;line-height:1.25;letter-spacing:-.5px}
+.kicker,header small{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.4px;color:var(--ink);margin-bottom:5px}
+.metrics{border-top:1px solid #5087c960;display:grid;grid-template-columns:1.2fr 1fr 1.6fr 1fr;gap:16px;padding-top:16px;margin-top:20px;font-variant-numeric:tabular-nums}
+.metrics small{color:var(--ink);letter-spacing:.7px}.metrics b{font-size:16px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px}
+.panel{display:flex;flex-flow:column;gap:14px;background:var(--panel);border:1px solid var(--edge);box-shadow:0 3px 8px #0e324407;border-radius:16px;min-width:0;padding:22px}
+.mark{color:var(--accent);background:var(--tint);width:42px;height:42px;border-radius:13px;justify-content:center;flex:none}
+p,small,details,.update-count{color:var(--muted)}p{font-size:14px}label,summary{font-weight:650;font-size:14px}summary{cursor:pointer;color:var(--ink)}
+input,select,button,.btn{font:inherit;width:100%;border-radius:10px;padding:12px;min-width:0;min-height:46px}
+input,select{background:var(--bg);color:var(--ink);border:1px solid var(--edge);font-size:15px}
+input::placeholder{color:var(--ink);opacity:.7}input[type=file]{font-size:13px;padding:8px}input::file-selector-button{border:0;border-radius:7px;background:var(--panel);color:var(--ink);padding:8px;cursor:pointer;font-weight:650;margin-right:10px}
+button,.btn{background:var(--action);color:var(--ink);border:0;font-weight:650;cursor:pointer;text-align:center;display:block}
+button:hover,.btn:hover{filter:brightness(1.1)}:focus-visible{outline:3px solid #de9426;outline-offset:3px}button:disabled{opacity:.6;cursor:wait}
+.secondary{border:1px solid var(--edge);background:var(--panel);color:var(--ink)}
+.panel>button:last-child,.panel>.bottom{margin-top:auto}
+.warn{padding:12px 16px;background:var(--amber);color:var(--ink);border-left:4px solid #e1992e;border-radius:10px;margin-top:16px}
+#status{font-weight:650;color:var(--ink);overflow-wrap:anywhere}#status[data-error],.error{color:var(--bad)}
+progress{width:100%;accent-color:var(--accent);margin-bottom:8px}footer{margin:16px 0}footer:has(#status:empty){margin:0}
+details{font-size:14px;border-top:1px solid var(--edge);padding:14px 0;margin-top:18px}details p{margin-top:10px}
+[hidden]{display:none!important}
+@media(max-width:680px){main{padding:16px}nav{gap:12px;font-size:14px;margin-bottom:14px}nav strong{width:100%}header,.panel{padding:17px}.metrics{grid-template-columns:1fr 1fr;gap:12px}.metrics b{font-size:14px}.grid{grid-template-columns:1fr;gap:12px;margin-top:12px}.panel{gap:12px}input,select{font-size:16px}.warn{font-size:13px;margin-top:12px}}
+</style></head><body><main>
+<nav><strong><svg width="26" height="30" viewBox="0 0 26 30" fill="none" aria-hidden="true"><path fill="currentColor" d="M13 1C10 6 2 13 2 19a11 11 0 0 0 22 0C24 13 16 6 13 1Z"/><path d="M7 19q0 5 6 6" stroke="white" stroke-width="2" stroke-linecap="round"/></svg>ESP32 Irrigation</strong><a href="/">Dashboard</a><a href="/setup">Setup</a><a href="/diagnostics">Diagnostics</a></nav>
+<header><span class="kicker">Controller · Wi-Fi</span><h1>Firmware update</h1>
+<div class="metrics"><div><small>Board</small><b>)OTA");
+  html += ESP.getChipModel();
+  html += F("</b></div><div><small>Installed</small><b>v"); html += kFirmwareVersion;
+  html += F("</b></div><div><small>Built</small><b>"); html += kFirmwareBuildDate;
+  html += F("</b></div><div><small>OTA capacity</small><b>"); html += String(ESP.getFreeSketchSpace()/1024);
+  html += F(R"OTA( KiB</b></div></div></header>
+<p class="warn"><b>Before installing</b> &nbsp; Keep power connected. Updating stops watering, clears queued runs and restarts the controller.</p>
+<div class="grid">
+<form class="panel" id="uploadForm" method="post" action="/update" enctype="multipart/form-data">
+<div class="row"><span class="mark"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg></span><h2>Upload a file</h2></div>
+<p>Choose a trusted application .bin built for your board and its existing partition layout.</p>
+<input id="firmware" type="file" name="firmware" aria-label="Application file" accept=".bin,application/octet-stream" required>
+<button type="submit">Review file</button></form>
+<form class="panel" id="urlForm">
+<div class="row"><span class="mark"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/></svg></span><h2>Install from GitHub</h2></div>
+<p>Keep this page open while the browser downloads, checks and installs the firmware.</p>
+<select id="firmwareUrl" aria-label="GitHub firmware for your board" required>
+<option data-chip="0" value="https://raw.githubusercontent.com/numerik11/ESP32-Irrigation-Controller/main/web-flasher/esp32-dev/firmware.bin">ESP32 Dev Module</option>
+<option data-chip="9" value="https://raw.githubusercontent.com/numerik11/ESP32-Irrigation-Controller/main/web-flasher/esp32-s3-devkitc-1/firmware.bin">ESP32-S3 DevKitC-1 (16 MB, DIO)</option>
+</select>
+<button type="submit">Download and install</button></form></div>
+<section id="review" hidden class="panel" style="margin-top:16px;overflow-wrap:anywhere"><h2>Review installation</h2>
+<p id="selection"></p><p id="impact"></p><div class="row"><button type="button" class="secondary" id="back">Cancel</button><button type="button" id="install">Install and restart</button></div></section>
+<footer aria-live="polite"><progress id="progress" max="100" hidden></progress><p id="status" role="status"></p></footer>
+<details><summary>Which file should I use?</summary>
+<p>Use the application image for your board. For GitHub releases, download the file first. Board and size checks cannot confirm the file's origin or wiring.</p>
+<p>Only use Minimal SPIFFS (Large APPS with OTA) if it matches your installed layout. Bootloader or partition changes, including the S3 DIO fix, require USB.</p></details>
+</main><script>)OTA");
+  html += F("const OTA_MAX_BYTES="); html += String(ESP.getFreeSketchSpace());
+  html += F(",CHIP="); html += String(CONFIG_IDF_FIRMWARE_CHIP_ID);
+  html += F(",BOARD='"); html += ESP.getChipModel(); html += F("',BOOT="); html += String(otaBootId); html += F(";");
+
   html += F("function githubFirmwareUrl(value){const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.port)throw Error('Use a public HTTPS GitHub file URL.');if(u.hostname==='github.com'){const parts=u.pathname.split('/');if(parts[3]!=='blob'&&parts[3]!=='raw')throw Error('Use a GitHub file or raw link. Download release assets and use file upload.');parts.splice(3,1);u.hostname='raw.githubusercontent.com';u.pathname=parts.join('/');}if(u.hostname!=='raw.githubusercontent.com')throw Error('Use a github.com file link or raw.githubusercontent.com URL.');if(!u.pathname.toLowerCase().endsWith('.bin'))throw Error('The URL must point to an application .bin file.');u.search='';u.hash='';return u.href;}");
-  html += F("urlForm.addEventListener('submit',async e=>{e.preventDefault();try{const url=githubFirmwareUrl(document.getElementById('firmwareUrl').value.trim());if(!confirm('Download this firmware, install it and restart the controller?'))return;busy(true);progress.hidden=false;progress.removeAttribute('value');status.textContent='Downloading from GitHub...';const response=await fetch(url,{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(120000)});if(!response.ok)throw Error('GitHub download failed (HTTP '+response.status+').');const blob=await response.blob();if(blob.size===0||blob.size>OTA_MAX_BYTES)throw Error('Firmware is empty or exceeds the available OTA slot.');const header=new Uint8Array(await blob.slice(0,1).arrayBuffer());if(header[0]!==0xe9)throw Error('The download is not an ESP application image.');const data=new FormData();data.append('firmware',blob,'firmware.bin');uploadFirmware(data);}catch(error){status.textContent=(error.message||'Download failed.')+' You can also download the .bin and upload it above.';progress.hidden=true;busy(false);}});");
+  html += F(R"OTA(
+const el=id=>document.getElementById(id),bar=el('progress'),message=el('status');
+const firmwareSelect=el('firmwareUrl');
+for(const option of firmwareSelect.options){
+  option.disabled=Number(option.dataset.chip)!==CHIP;
+  option.selected=!option.disabled;
+}
+if(!firmwareSelect.selectedOptions.length || firmwareSelect.selectedOptions[0].disabled)el('urlForm').hidden=true;
+const controls=document.querySelectorAll('form input,form select,form button');
+let running=false;
+function busy(on){running=on;controls.forEach(c=>c.disabled=on)}
+function show(text,error=false){
+  message.textContent=text;
+  message.toggleAttribute('data-error',error);
+  if(error)bar.hidden=true;
+}
+function resetReview(){el('review').hidden=true;el('install').onclick=null;document.querySelector('.grid').hidden=false}
+el('back').onclick=()=>{resetReview();bar.hidden=true;show('');busy(false)};
+function fail(text){resetReview();show(text,true);busy(false)}
+function waiting(text){bar.hidden=false;bar.removeAttribute('value');show(text)}
+async function inspectImage(blob){
+  if(!OTA_MAX_BYTES)throw Error('No OTA slot is available. Use USB.');
+  if(blob.size>OTA_MAX_BYTES)throw Error('Image exceeds the available OTA slot.');
+  if(blob.size<288)throw Error('File is empty or incomplete.');
+  const bytes=new Uint8Array(await blob.arrayBuffer()),v=new DataView(bytes.buffer);
+  if(bytes[0]!==0xe9||v.getUint32(32,true)!==0xabcd5432)
+    throw Error('Select an application .bin, not a bootloader, partition table or merged image.');
+  if(v.getUint16(12,true)!==CHIP)throw Error('Wrong chip family. Select firmware for '+BOARD+'.');
+  let offset=24;
+  if(!bytes[1]||bytes[1]>16)throw Error('Invalid ESP image.');
+  for(let i=0;i<bytes[1];i++){
+    if(offset+8>bytes.length)throw Error('Incomplete firmware file.');
+    offset+=8+v.getUint32(offset+4,true);
+  }
+  if(Math.ceil((offset+1)/16)*16+(bytes[23]?32:0)>bytes.length)throw Error('Incomplete firmware file.');
+  return [...bytes.slice(176,192)].map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function get(url,timeout){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
+  try{
+    const r=await fetch(url,{cache:'no-store',credentials:'omit',signal:controller.signal});
+    if(!r.ok)throw Error('Request failed (HTTP '+r.status+').');
+    if(url==='/status')return await r.json();
+    if(Number(r.headers.get('content-length'))>OTA_MAX_BYTES)throw Error('Download exceeds the OTA slot.');
+    return await r.blob();
+  }finally{clearTimeout(timer)}
+}
+async function verify(id){
+  waiting('Upload accepted. Waiting for the controller to restart…');
+  const until=Date.now()+90000;
+  while(Date.now()<until){
+    await new Promise(resolve=>setTimeout(resolve,2500));
+    let st;
+    try{st=await get('/status',3500)}catch{continue}
+    if(st.bootId===BOOT)continue;
+    if(!st.imageId||typeof st.bootId!=='number'){bar.hidden=true;show('Controller is online. Open Diagnostics to check the installed build.');return;}
+    if(st.imageId!==id)return fail('Controller is online with a different build. Check Diagnostics before retrying.');
+    bar.value=100;show('Verified after restart · v'+st.firmwareVersion+' · '+st.firmwareBuild);
+    el('uploadForm').hidden=el('urlForm').hidden=true;
+    return;
+  }
+  fail('Restart not confirmed. Check power and the controller address before retrying.');
+}
+function send(blob,id){
+  const data=new FormData();data.append('firmware',blob,'firmware.bin');
+  const xhr=new XMLHttpRequest();xhr.open('POST','/update');xhr.timeout=180000;
+  waiting('Starting upload…');
+  xhr.upload.onprogress=e=>{
+    if(!e.lengthComputable)return;
+    const pct=Math.floor(100*e.loaded/e.total);
+    if(pct===100)waiting('Transfer complete. Waiting for flash validation…');
+    else{bar.value=pct;show('Uploading '+pct+'%')}
+  };
+  xhr.onload=()=>{
+    if(xhr.status===200)verify(id);
+    else fail(xhr.status===401?'Sign in again and retry.':xhr.responseText||'Update rejected (HTTP '+xhr.status+').');
+  };
+  xhr.onerror=xhr.onabort=xhr.ontimeout=()=>fail('Upload not confirmed. Check the controller before retrying.');
+  xhr.send(data);
+}
+async function install(e){
+  e.preventDefault();if(running)return;
+  const remote=e.currentTarget===el('urlForm');
+  busy(true);
+  try{
+    waiting(remote?'Downloading from GitHub…':'Checking application…');
+    const blob=remote?await get(githubFirmwareUrl(firmwareSelect.value),120000):el('firmware').files[0];
+    const id=await inspectImage(blob);
+    const st=await get('/status',6000);
+    if(st.bootId!==BOOT)throw Error('The controller restarted. Reload this page before installing.');
+    const active=st.zones.filter(z=>z.active).map(z=>z.name);
+    if(remote){
+      if(active.length && !confirm('Stop watering and install now? Active zones: '+active.join(', '))){
+        bar.hidden=true;
+        show('Update cancelled. Watering continues.');
+        busy(false);
+        return;
+      }
+      document.querySelector('.grid').hidden=true;
+      send(blob,id);
+      return;
+    }
+    bar.hidden=true;
+    show('');
+    document.querySelector('.grid').hidden=true;
+    el('selection').textContent=BOARD+' · '+blob.name+' · '+Math.ceil(blob.size/1024)+' KiB';
+    el('impact').textContent=(st.imageId===id?'This build is already installed. ':'')+(active.length?'Active zones that will stop: '+active.join(', '):'No zones currently running.');
+    el('review').hidden=false;
+    el('install').focus();
+    el('install').onclick=()=>{
+      el('review').hidden=true;
+      el('install').onclick=null;
+      try{send(blob,id)}catch(err){fail(err.message)}
+    };
+  }catch(err){fail(err.name==='AbortError'?'Request timed out. Check the connection.':err.message)}
+}
+el('uploadForm').onsubmit=el('urlForm').onsubmit=install;
+)OTA");
+
   html += F("</script></body></html>");
   html.flush();
   server.sendContent("");
@@ -3335,23 +3560,31 @@ static void handleOtaUploadData() {
     }
 
     g_inHttp = true;
-    for (int z = 0; z < (int)MAX_ZONES; ++z) {
-      pendingStart[z] = false;
-      if (zoneActive[z]) turnOffZone(z);
-    }
-
-    if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
-      Update.printError(Serial);
-      otaUploadFailed = true;
-      otaUploadError = "No OTA slot is available or the partition is too small.";
-      g_inHttp = false;
-      return;
-    }
-    otaUploadStarted = true;
-    Serial.printf("[OTA HTTP] Receiving %s\n", upload.filename.c_str());
   } else if (!otaUploadAuthorized || otaUploadFailed) {
     return;
   } else if (upload.status == UPLOAD_FILE_WRITE) {
+    // WebServer sends full HTTP_UPLOAD_BUFLEN blocks until the final block.
+    if (!otaUploadStarted) {
+      const char* error = otaHeaderError(upload.buf, upload.currentSize);
+      if (error || !ESP.getFreeSketchSpace()) {
+        otaUploadFailed = true;
+        otaUploadError = error ? error : "No OTA slot available. Use USB.";
+        g_inHttp = false;
+        return;
+      }
+      for (int z = 0; z < (int)zonesCount; ++z) {
+        pendingStart[z] = false;
+        if (zoneActive[z]) turnOffZone(z);
+      }
+      if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
+        Update.printError(Serial);
+        otaUploadFailed = true;
+        otaUploadError = "Could not start flash update. Check the OTA partition.";
+        g_inHttp = false;
+        return;
+      }
+      otaUploadStarted = true;
+    }
     if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
       Update.printError(Serial);
       otaUploadFailed = true;
@@ -3362,7 +3595,7 @@ static void handleOtaUploadData() {
       yield();
     }
   } else if (upload.status == UPLOAD_FILE_END) {
-    if (!Update.end(true)) {
+    if (!otaUploadStarted || !Update.end(true)) {
       Update.printError(Serial);
       otaUploadFailed = true;
       otaUploadError = "Firmware validation failed. The existing firmware is still selected.";
@@ -3474,19 +3707,8 @@ void setup() {
 
   initStatusLedPwm();
 
-  // Status pixel (WS2812)
-  if (STATUS_PIXEL_PIN >= 0) {
-    statusPixel.begin();
-    statusPixel.setBrightness(32);
-    statusPixel.clear();
-    statusPixel.show();
-    statusPixelLastColor = 0;
-    statusPixelReady = true;
-    statusPixelSet(0, 0, 20); // boot = blue
-  } else {
-    statusPixelReady = false;
-    statusPixelLastColor = 0;
-  }
+  configureStatusPixel();
+  statusPixelSet(0, 0, 2); // boot = blue
 
   applyLocalClimateOverride(true);
 
@@ -3561,6 +3783,7 @@ void setup() {
 
   // OTA
   #if ENABLE_OTA
+    initOtaIdentity();
     ArduinoOTA.setHostname(kHost);
     if (otaPassword.length()) ArduinoOTA.setPassword(otaPassword.c_str());
     ArduinoOTA.begin();
@@ -3625,6 +3848,10 @@ void setup() {
   doc["rssi"]            = WiFi.RSSI();
   doc["firmwareVersion"] = kFirmwareVersion;
   doc["firmwareBuild"]   = kFirmwareBuildDate;
+#if ENABLE_OTA
+  doc["bootId"] = otaBootId;
+  doc["imageId"] = otaImageId;
+#endif
   doc["uptimeSec"]       = (millis() - bootMillis) / 1000;
   doc["totalScheduledRuntimeSec"] = totalScheduledRuntimeSec;
   doc["totalManualRuntimeSec"]    = totalManualRuntimeSec;
@@ -4228,16 +4455,12 @@ void loop() {
     lastI2cCheck = now; checkI2CHealth();
   }
 
-  // Status LEDs (non-blocking, light refresh)
-  static uint32_t lastPixelUpdate = 0;
-  if (statusPixelReady && now - lastPixelUpdate >= 100) {
-    lastPixelUpdate = now;
-    updateStatusPixel();
-  }
-  static uint32_t lastStatusLedUpdate = 0;
-  if (g_statusLedPwmReady && now - lastStatusLedUpdate >= 50) {
-    lastStatusLedUpdate = now;
-    updateStatusLedPwm();
+  // Skip missed frames during web/display work. Both drivers skip unchanged values.
+  static uint32_t lastLedFrame = 0;
+  if ((statusPixelReady || g_statusLedPwmReady) && now - lastLedFrame >= 16U) {
+    lastLedFrame = now;
+    if (statusPixelReady) updateStatusPixel();
+    if (g_statusLedPwmReady) updateStatusLedPwm();
   }
 
   if (!delayScreenActive && now - lastScreenRefresh >= 1000) {
@@ -7159,8 +7382,10 @@ void handleRoot() {
   html += F("<button id='themeBtn' class='btn-ghost' title='Toggle theme'>Theme</button>");
   html += F("</div></div></div>");
 
+  html += F(R"WEB(<div id="staleStatus" hidden role="status" style="background:#fff1d6;color:#713b08;padding:10px;text-align:center">Controller unavailable. Readings may be out of date. Retrying…</div>
+<div id="actionError" hidden role="alert" style="position:fixed;bottom:14px;left:5%;width:90%;z-index:9999;padding:12px;border-radius:10px;background:#8b2133;color:white"><button type="button" onclick="this.parentElement.hidden=true" style="float:right">Dismiss</button><span></span></div>)WEB");
   // --- Compact dashboard header ---
-  html += F("<div class='wrap'><section class='card dash-head'><div class='dash-head-top'><div class='dash-head-copy'><div class='section-kicker'>1-16-Zone irrigation</div><h1 class='dash-head-title'>Irrigation Valve Controller</h1><div class='dash-head-context'><span id='heroDate'>");
+  html += F("<div class='wrap'><section class='card dash-head'><div class='dash-head-top'><div class='dash-head-copy'><div class='section-kicker'>Dashboard</div><h1 class='dash-head-title'>ESP32 Irrigation</h1><div class='dash-head-context'><span id='heroDate'>");
   html += heroDateStr;
   html += F("</span><span>Local time <strong id='upChip'>");
   html += timeStr;
@@ -7177,7 +7402,7 @@ void handleRoot() {
   html += F("%</span><span class='dash-metric-sub' id='heroTankSub'>");
   html += sourceModeText();
   html += F("</span></div>");
-  html += F("<div class='dash-metric'><span class='dash-metric-k'>Global Runtime Factor</span><span class='dash-metric-v' id='heroSmartFactorValue'>");
+  html += F("<div class='dash-metric'><span class='dash-metric-k'>Global runtime</span><span class='dash-metric-v' id='heroSmartFactorValue'>");
   html += String(globalRuntimePct);
   html += F("%</span><span class='dash-metric-sub' id='heroSmartFactorSub'>");
   if (skipReason.length()) html += skipReason;
@@ -7194,11 +7419,10 @@ void handleRoot() {
   html += cond;
   html += F("</span></div>");
   html += F("</div></section></div>");
-  html += F("<div class='wrap'><div class='dash-nav glass'><a href='#summary-section'>Summary</a><a href='#schedules-section'>Schedules</a><a href='#zones-section'>Zones</a><a href='#controls-section'>Controls</a></div></div>");
 
   // --- Summary cards ---
-  html += F("<div class='wrap section-block' id='summary-section'><div class='section-head collapsible-section-head'><div class='section-head-copy'><div class='section-kicker'>Overview</div><p class='section-summary'>Live weather, delays and the next scheduled watering.</p></div>");
-  html += F("<button class='btn btn-secondary collapse-toggle' type='button' id='summaryToggle' aria-controls='summaryBody' aria-expanded='false'>Show Summary</button></div>");
+  html += F("<div class='wrap section-block' id='summary-section'><div class='section-head collapsible-section-head'><div class='section-head-copy'><div class='section-kicker'>Conditions</div><p class='section-summary'>Weather, delays and upcoming watering.</p></div>");
+  html += F("<button class='btn btn-secondary collapse-toggle' type='button' id='summaryToggle' aria-controls='summaryBody' aria-expanded='false'>Show details</button></div>");
   html += F("<div id='summaryBody' class='glass section summary-shell' style='display:none'><div class='grid summary-grid'>");
 
   html += F("<div class='card summary-card weather-card'><h3><span class='summary-heading-icon' aria-hidden='true'>&#9728;</span><span class='summary-heading-copy'><span class='summary-heading-k'>Live conditions</span>Current Weather</span></h3><div class='summary-metric-grid'>");
@@ -7300,8 +7524,8 @@ void handleRoot() {
   };
   html += F("<div class='wrap section-block' id='schedules-section'><div class='section-head'><div><div class='section-kicker'>Scheduling</div></div>");
   html += F("<p class='section-note'></p></div>");
-  html += F("<div class='card sched sched-shell'><div class='sched-top'><div class='sched-top-copy'><div class='section-kicker'>Planner</div><h3>Program Watering Times</h3><p>Set watering days, start times and run duration for each zone.</p></div>");
-  html += F("<div class='sched-tools'><button class='btn btn-secondary collapse-toggle' type='button' id='schedToggle' aria-controls='schedBody' aria-expanded='false'>Show Schedules</button><button class='btn' id='btn-save-all' title='Save all zone schedules'>Save All</button></div></div>");
+  html += F("<div class='card sched sched-shell'><div class='sched-top'><div class='sched-top-copy'><div class='section-kicker'>Planner</div><h3>Schedules</h3><p>Set watering days, start times and run duration for each zone.</p></div>");
+  html += F("<div class='sched-tools'><button class='btn btn-secondary collapse-toggle' type='button' id='schedToggle' aria-controls='schedBody' aria-expanded='false'>Edit schedules</button><button class='btn' id='btn-save-all' title='Save all zone schedules'>Save All</button></div></div>");
   html += F("<div id='schedBody' class='sched-ctr sched-body' style='display:none'>");
   html += F("<div class='sched-grid'>");
 
@@ -7401,7 +7625,7 @@ void handleRoot() {
   html += F("<p class='section-note'></p></div>");
   html += F("<div class='card zones-shell'>");
 
-  html += F("<div class='zone-list-head'><h3>Quick Zone Control</h3><div class='zone-list-note'>Compact live rows with manual on/off control.</div></div>");
+  html += F("<div class='zone-list-head'><h3>Zone controls</h3><button type='button' class='btn btn-danger' id='stopZones'>Stop all</button></div>");
   html += F("<div class='zone-list'>");
 
   for (int z = 0; z < (int)zonesCount; z++) {
@@ -7477,7 +7701,7 @@ void handleRoot() {
   html += F("<p class='section-note'></p></div>");
   html += F("<div class='action-grid'>");
   html += F("<div class='card action-card'><div class='action-copy'><h3>Quick Actions</h3><p>Stop active and queued watering. Future schedules stay enabled.</p></div><div class='toolbar'><button class='btn btn-danger' id='btn-clear-delays'>Stop All</button><button class='btn btn-secondary' id='btn-resume'>Resume</button><button class='btn btn-danger' id='rebootBtn'>Reboot</button></div></div>");
-  html += F("<div class='card action-card'><div class='action-copy'><h3>Deeper Setup</h3><p>Jump into configuration or event history when you need wiring, forecast, timezone.</p></div><div class='toolbar'><a class='btn' href='/setup'>Open Setup</a><a class='btn btn-secondary' href='/events'>View Events</a></div></div>");
+  html += F("<div class='card action-card'><div class='action-copy'><h3>Controller settings</h3><p>Change watering rules or review recent runs.</p></div><div class='toolbar'><a class='btn' href='/setup'>Open Setup</a><a class='btn btn-secondary' href='/events'>View Events</a></div></div>");
   html += F("</div></div>");
   flush();
 
@@ -7498,10 +7722,25 @@ void handleRoot() {
   html += F(" return pad(h)+':'+pad(m)+':'+pad(s)+' '+am;");
   html += F("} ");
   html += F("function fmtDeviceDate(epoch,offsetMin){if(typeof epoch!=='number'||epoch<=0)return'Date unavailable';const t=new Date((epoch+(offsetMin||0)*60)*1000);const days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];const months=['January','February','March','April','May','June','July','August','September','October','November','December'];return days[t.getUTCDay()]+', '+pad(t.getUTCDate())+' '+months[t.getUTCMonth()]+' '+t.getUTCFullYear();}");
-  html += F("let _busy=false; async function postJson(url,payload){const body=payload?JSON.stringify(payload):\"{}\";");
-  html += F("return fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Cache-Control':'no-cache'},body});}");
-  html += F("async function postForm(url, body){const opts={method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'}};");
-  html += F("if(body)opts.body=body; return fetch(url,opts);} ");
+  html += F(R"WEB(
+async function runCommand(url,body,element){
+  const notice=document.getElementById('actionError');
+  const timeout=new AbortController(),timer=setTimeout(()=>timeout.abort(),12000);
+  if(element)element.disabled=true;
+  try{
+    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body,signal:timeout.signal});
+    if(!r.ok)throw Error((await r.text()).slice(0,180)||'HTTP '+r.status);
+    notice.hidden=true;
+    if(url!='/submit')setTimeout(refreshStatus,200);
+    return true;
+  }catch(e){
+    const action=url==='/submit'?'Schedule save':url==='/clear_delays'?'Stop All':'Command';
+    notice.querySelector('span').textContent=action+' not confirmed. '+(e.name==='AbortError'?'Request timed out. Check the controller.':e.message);
+    notice.hidden=false;
+    return false;
+  }finally{clearTimeout(timer);if(element)element.disabled=false}
+}
+)WEB");
   html += F("function addRipple(e){const t=e.currentTarget; if(t.disabled) return; const rect=t.getBoundingClientRect();");
   html += F("const size=Math.max(rect.width,rect.height); const x=(e.clientX|| (rect.left+rect.width/2)) - rect.left - size/2;");
   html += F("const y=(e.clientY|| (rect.top+rect.height/2)) - rect.top - size/2;");
@@ -7509,24 +7748,34 @@ void handleRoot() {
   html += F("r.style.left=x+'px'; r.style.top=y+'px'; const old=t.querySelector('.ripple'); if(old) old.remove(); t.appendChild(r);");
   html += F("setTimeout(()=>{r.remove();},520);}");
   html += F("document.querySelectorAll('.btn,.btn-ghost,.pill').forEach(el=>{el.addEventListener('pointerdown',addRipple);});");
-  html += F("async function toggleZone(z,on){if(_busy)return;_busy=true;try{await postJson('/valve/'+(on?'on/':'off/')+z,{t:Date.now()});setTimeout(refreshStatus,200);}catch(e){console.error(e);}finally{_busy=false;}}");
-
-  html += F("const btnReboot=document.getElementById('rebootBtn');");
-  html += F("if(btnReboot){btnReboot.addEventListener('click',async()=>{if(confirm('Reboot controller now?')){try{await postJson('/reboot',{t:Date.now()});}catch(e){}}});} ");
-  html += F("document.getElementById('btn-clear-delays')?.addEventListener('click',async()=>{try{const r=await postForm('/clear_delays','a=1');if(!r.ok)throw Error();refreshStatus();}catch(e){alert('Stop All was not confirmed. Check the controller.');}});");
-  html += F("document.getElementById('btn-pause-24')?.addEventListener('click',async()=>{await postForm('/pause','sec=86400');setTimeout(refreshStatus,200);});");
-  html += F("document.getElementById('btn-pause-7d')?.addEventListener('click',async()=>{await postForm('/pause','sec='+(7*86400));setTimeout(refreshStatus,200);});");
-  html += F("document.getElementById('btn-resume')?.addEventListener('click',async()=>{await postForm('/resume','x=1');setTimeout(refreshStatus,200);});");
-
-  // Master pill
-  html += F("const btnMaster=document.getElementById('btn-master');");
-  html += F("if(btnMaster){btnMaster.addEventListener('click',async()=>{");
-  html += F("  const cur=(btnMaster.getAttribute('aria-pressed')==='true'); const turnOn=!cur;");
-  html += F("  try{await fetch('/master',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:turnOn?'on=1':''});");
-  html += F("      btnMaster.setAttribute('aria-pressed',turnOn?'true':'false');");
-  html += F("      const st=document.getElementById('master-state'); if(st) st.textContent=turnOn?'On':'Off';");
-  html += F("  }catch(e){console.error(e);} ");
-  html += F("});}");
+  html += F(R"WEB(
+const pendingCommands=new Set();
+async function toggleZone(z,on){
+  const path='/valve/'+(on?'on/':'off/')+z;
+  if(pendingCommands.has(path))return;
+  pendingCommands.add(path);
+  try{await runCommand(path,'')}finally{pendingCommands.delete(path)}
+}
+function bindAction(id,url,body){
+  const button=document.getElementById(id);
+  button?.addEventListener('click',()=>runCommand(url,body,button));
+}
+bindAction('stopZones','/clear_delays','a=1');
+bindAction('btn-clear-delays','/clear_delays','a=1');
+bindAction('btn-pause-24','/pause','sec=86400');
+bindAction('btn-pause-7d','/pause','sec=604800');
+bindAction('btn-resume','/resume','x=1');
+const btnReboot=document.getElementById('rebootBtn');
+btnReboot?.addEventListener('click',()=>{if(confirm('Reboot controller now?'))runCommand('/reboot','',btnReboot)});
+const btnMaster=document.getElementById('btn-master');
+btnMaster?.addEventListener('click',async()=>{
+  const on=btnMaster.getAttribute('aria-pressed')!=='true';
+  if(await runCommand('/master',on?'on=1':'',btnMaster)){
+    btnMaster.setAttribute('aria-pressed',String(on));
+    document.getElementById('master-state').textContent=on?'On':'Off';
+  }
+});
+)WEB");
 
   // Theme
   html += F("function applyTheme(t){document.documentElement.setAttribute('data-theme',t==='dark'?'dark':'light');}");
@@ -7565,7 +7814,7 @@ function updateDaylightCards(st){
 }
 )DAYLIGHTJS");
   html += F("const HOME_STATUS_REFRESH_MS=5000,HOME_STATUS_ACTIVE_REFRESH_MS=1000;function homeStatusRefreshInterval(st){return Array.isArray(st.zones)&&st.zones.some(z=>z&&z.active)?HOME_STATUS_ACTIVE_REFRESH_MS:HOME_STATUS_REFRESH_MS;}let homeStatusRefreshMs=HOME_STATUS_REFRESH_MS,homeStatusBusy=false,homeStatusTimer=null,homeStatusController=null,homeStatusPaused=false;");
-  html += F("async function refreshStatus(){if(homeStatusPaused||homeStatusBusy)return;clearTimeout(homeStatusTimer);if(document.hidden)return;homeStatusBusy=true;homeStatusController=new AbortController();const timeout=setTimeout(()=>homeStatusController?.abort(),8000);try{const r=await fetch('/status',{cache:'no-store',signal:homeStatusController.signal});if(!r.ok)throw Error('Status unavailable');const st=await r.json();homeStatusRefreshMs=homeStatusRefreshInterval(st);");
+  html += F("async function refreshStatus(){if(homeStatusPaused||homeStatusBusy)return;clearTimeout(homeStatusTimer);if(document.hidden)return;homeStatusBusy=true;homeStatusController=new AbortController();const timeout=setTimeout(()=>homeStatusController?.abort(),8000);try{const r=await fetch('/status',{cache:'no-store',signal:homeStatusController.signal});if(!r.ok)throw Error('Status unavailable');const st=await r.json();homeStatusRefreshMs=homeStatusRefreshInterval(st);const stale=document.getElementById?.('staleStatus');if(stale)stale.hidden=true;");
   html += F("updateWifiSummary(st);");
   html += F("if(typeof st.deviceEpoch==='number' && st.deviceEpoch>0 && _devEpoch===null){ startDeviceClock(st.deviceEpoch); }");
   html += F("const rb=document.getElementById('rainBadge');const wb=document.getElementById('windBadge');");
@@ -7671,7 +7920,7 @@ function updateDaylightCards(st){
   html += F("if(hs) hs.textContent=masterOff?'Automation blocked':(epoch?(name+(dur>0?(' - '+fmtDur(dur)):'')):(st.rainDelayActive?'Waiting for rain delay to clear':'No queued run'));");
   html += F("})();");
 
-  html += F("}catch(e){}finally{clearTimeout(timeout);homeStatusBusy=false;homeStatusController=null;if(!homeStatusPaused&&!document.hidden)homeStatusTimer=setTimeout(refreshStatus,homeStatusRefreshMs);} } document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeout(homeStatusTimer);}else if(!homeStatusPaused){refreshStatus();}});window.addEventListener('pagehide',()=>{homeStatusPaused=true;clearTimeout(homeStatusTimer);homeStatusController?.abort();});window.addEventListener('pageshow',e=>{if(e.persisted){homeStatusPaused=false;refreshStatus();}});refreshStatus();");
+  html += F("}catch(e){const stale=document.getElementById?.('staleStatus');if(stale&&!homeStatusPaused)stale.hidden=false;}finally{clearTimeout(timeout);homeStatusBusy=false;homeStatusController=null;if(!homeStatusPaused&&!document.hidden)homeStatusTimer=setTimeout(refreshStatus,homeStatusRefreshMs);} } document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeout(homeStatusTimer);}else if(!homeStatusPaused){refreshStatus();}});window.addEventListener('pagehide',()=>{homeStatusPaused=true;clearTimeout(homeStatusTimer);homeStatusController?.abort();});window.addEventListener('pageshow',e=>{if(e.persisted){homeStatusPaused=false;refreshStatus();}});refreshStatus();");
 
   // expose zonesCount & Save All
   html += F("const ZC="); html += String(zonesCount); html += F(";");
@@ -7712,14 +7961,19 @@ function updateDaylightCards(st){
   html += F("    add('enableStartTime2'+z); add('zoneWindDelay'+z);");
   html += F("    for(let d=0; d<7; d++) add('day'+z+'_'+d);");
   html += F("  }");
-  html += F("  try{ await fetch('/submit',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:fd.toString()}); location.reload(); }catch(e){ console.error(e); }");
+  html += F(R"WEB(
+  const buttons=document.querySelectorAll('#btn-save-all,#btn-save-all-bottom');
+  buttons.forEach(b=>b.disabled=true);
+  if(await runCommand('/submit',fd.toString()+'&ajax=1'))location.reload();
+  else buttons.forEach(b=>b.disabled=false);
+)WEB");
   html += F("} ");
   html += F("document.getElementById('btn-save-all')?.addEventListener('click', saveAll);document.getElementById('btn-save-all-bottom')?.addEventListener('click', saveAll);");
   html += F("const summaryBody=document.getElementById('summaryBody'); const summaryToggle=document.getElementById('summaryToggle');");
-  html += F("if(summaryBody && summaryToggle){ const syncSummary=()=>{ const open=summaryBody.style.display!=='none'; summaryToggle.textContent=open?'Hide Summary':'Show Summary'; summaryToggle.setAttribute('aria-expanded',open?'true':'false'); summaryToggle.closest('.collapsible-section-head')?.classList.toggle('is-open',open); };");
+  html += F("if(summaryBody && summaryToggle){ const syncSummary=()=>{ const open=summaryBody.style.display!=='none'; summaryToggle.textContent=open?'Hide details':'Show details'; summaryToggle.setAttribute('aria-expanded',open?'true':'false'); summaryToggle.closest('.collapsible-section-head')?.classList.toggle('is-open',open); };");
   html += F("summaryToggle.addEventListener('click',()=>{ const open=summaryBody.style.display!=='none'; summaryBody.style.display=open?'none':'block'; syncSummary(); }); syncSummary(); }");
   html += F("const schedBody=document.getElementById('schedBody'); const schedToggle=document.getElementById('schedToggle');");
-  html += F("if(schedBody && schedToggle){ const syncSched=()=>{ const open=schedBody.style.display!=='none'; schedToggle.textContent=open?'Hide Schedules':'Show Schedules'; schedToggle.setAttribute('aria-expanded',open?'true':'false'); };");
+  html += F("if(schedBody && schedToggle){ const syncSched=()=>{ const open=schedBody.style.display!=='none'; schedToggle.textContent=open?'Close editor':'Edit schedules'; schedToggle.setAttribute('aria-expanded',open?'true':'false'); };");
   html += F("schedToggle.addEventListener('click',()=>{ const open=schedBody.style.display!=='none'; schedBody.style.display=open?'none':'block'; syncSched(); }); syncSched(); }");
   // Toggle Duration 2 rows when Start 2 is enabled
   html += F("for(let z=0; z<ZC; z++){");
@@ -7819,7 +8073,11 @@ void handleSetupPage() {
   html += F("<div class='setup-nav'><a href='#smart-card'>Smart Watering</a><a href='#delays-card'>Delays &amp; Pause</a><a href='#no-water-card'>No-Watering Periods</a><a href='#weather-card'>Forecast</a><a href='#tank-card'>Water &amp; Tank</a><a href='#rain-card'>Rain Inputs</a><a href='#timezone-card'>Timezone</a><a href='#pins-card'>GPIO</a><a href='#i2c-card'>I2C</a><a href='#buttons-card'>Buttons</a><a href='#display-card'>Display</a><a href='#advanced-card'>TFT Pins</a><a href='#schedule-html-card'>Schedule CSS</a><a href='#mqtt-card'>MQTT</a><a href='#ota-card'>Firmware</a></div>");
   html += F("<div class='setup-actions-top'><button class='btn setup-save' type='submit' id='btn-save-setup'>Save Changes</button><a class='btn-alt' href='/'>Home</a><a class='btn-alt' href='https://numerik11.github.io/ESP32-Irrigation-Controller/web-flasher/?current=");
   html += kFirmwareVersion;
-  html += F("' target='_blank' rel='noopener'>Web Flasher</a><a class='btn-alt' href='/update'>Browser OTA</a><button class='btn-alt' type='button' id='btn-clear-cooldown'>Clear After-Rain Delay</button><button class='btn btn-danger' type='button' onclick=\"if(confirm('Reboot controller now?'))fetch('/reboot',{method:'POST'})\">Reboot</button><span class='save-confirm' id='save-confirm'>Saved</span></div>");
+  html += F("' target='_blank' rel='noopener'>Web Flasher</a>");
+#if ENABLE_OTA
+  html += otaPassword.length() ? F("<a class='btn-alt' href='/update'>Browser OTA</a>") : F("<a class='btn-alt' href='#ota-card'>Set OTA password</a>");
+#endif
+  html += F("<button class='btn-alt' type='button' id='btn-clear-cooldown'>Clear After-Rain Delay</button><button class='btn btn-danger' type='button' onclick=\"if(confirm('Reboot controller now?'))fetch('/reboot',{method:'POST'})\">Reboot</button><span class='save-confirm' id='save-confirm'>Saved</span></div>");
 
   // Tank (available for all modes; water source switching works with any zone count)
   html += F("<div class='card narrow' id='tank-card'><details class='collapse'><summary>Water Source & Tank</summary><div class='collapse-body'><p class='card-intro'>Control how the controller chooses between tank and mains and where the tank sensor is connected.</p>");
@@ -8404,7 +8662,12 @@ void handleSetupPage() {
   html += otaPassword.length() ? F("Password configured") : F("Disabled until a password is set");
   html += F("</div></div><div class='row'><label>OTA Username</label><div class='sub'><code>admin</code></div></div>");
   html += F("<div class='row'><label>New OTA Password</label><input class='in-med' type='password' name='otaPassword' minlength='8' maxlength='64' autocomplete='new-password' placeholder='Leave blank to keep current password'><small>8-64 characters. Used by both Browser OTA and ArduinoOTA. The current password is never displayed.</small></div>");
-  html += F("<div class='row'><label>Upload Firmware</label><div><a class='btn-alt' href='/update'>Open Browser OTA</a><small>Save a new password before opening the uploader.</small></div></div>");
+  html += F("<div class='row'><label>Firmware build</label><div>");
+  html += ESP.getChipModel(); html += F(" &middot; "); html += kFirmwareBuildDate;
+  html += F("</div></div><div class='row'><label>Upload firmware</label><div>");
+  if (otaPassword.length()) html += F("<a class='btn-alt' href='/update'>Open Browser OTA</a>");
+  else html += F("<small>Save an OTA password to enable Browser OTA.</small>");
+  html += F("</div></div>");
   html += F("</div></details></div>");
 #endif
 
@@ -8753,6 +9016,7 @@ void handleSubmit() {
     zoneWindDelayEnabled[z] = server.hasArg("zoneWindDelay"+String(z));
   }
   saveSchedule(); saveConfig();
+  if (server.hasArg("ajax")) { server.send(200,"text/plain","OK"); return; }
   server.sendHeader("Location","/",true); server.send(302,"text/plain","");
 }
 
@@ -9154,8 +9418,8 @@ void handleTankCalibration() {
   server.send(200, "text/html", "");
   html += F("<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>");
   html += F("<title>Tank Calibration</title>");
-  html += F("<style>:root{color-scheme:light dark;--bg:#f3f7fc;--panel:#fff;--ink:#172033;--muted:#68758a;--line:#dbe4ef;--blue:#2563eb;--blue-dark:#1e3a8a;--warn:#b45309}");
-  html += F("@media(prefers-color-scheme:dark){:root{--bg:#0b1220;--panel:#111c2e;--ink:#e7eef9;--muted:#9aa9bd;--line:#293a54;--blue:#60a5fa;--blue-dark:#1d4ed8}}");
+  html += F("<style>:root{color-scheme:light dark;--bg:#f3f7fc;--panel:#fff;--ink:#000;--muted:#000;--line:#dbe4ef;--blue:#2563eb;--blue-dark:#1e3a8a;--warn:#b45309}");
+  html += F("@media(prefers-color-scheme:dark){:root{--bg:#0b1220;--panel:#111c2e;--ink:#fff;--muted:#fff;--line:#293a54;--blue:#60a5fa;--blue-dark:#1d4ed8}}");
   html += F("*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:'Segoe UI',Arial,sans-serif;line-height:1.45}.wrap{max-width:760px;margin:0 auto;padding:20px}");
   html += F(".nav{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:-20px -20px 24px;padding:16px 20px;background:var(--blue-dark);color:#fff}.nav h1{margin:0;font-size:1.35rem}.links{display:flex;gap:7px}.nav a,.links-bottom a{color:inherit;text-decoration:none;font-weight:700}.nav a{border:1px solid rgba(255,255,255,.3);padding:7px 10px;border-radius:7px;font-size:.9rem}");
   html += F(".card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:18px;box-shadow:0 6px 18px rgba(15,23,42,.08);margin-bottom:14px}.k{color:var(--muted);font-size:.76rem;text-transform:uppercase;letter-spacing:.08em;font-weight:800}.reading{display:flex;align-items:end;justify-content:space-between;gap:16px;margin:5px 0 14px}.reading strong{font-size:2.7rem;line-height:1;font-variant-numeric:tabular-nums}.mono{font-family:Consolas,monospace;font-variant-numeric:tabular-nums}");
@@ -10336,6 +10600,7 @@ void handleConfigure() {
 
   // Persist and re-apply runtime things
   validatePinMap();
+  configureStatusPixel();
   saveConfig();
   initManualButtons();
   initGpioPinsForZones();

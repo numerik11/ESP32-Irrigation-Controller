@@ -26,3 +26,33 @@ test('GitHub OTA rejects unsupported hosts, insecure URLs and non-firmware paths
     'not a URL',
   ]) assert.throws(() => context.githubFirmwareUrl(url), url);
 });
+
+test('GitHub installs check the image and controller before sending without file review', async () => {
+  const handler = source.slice(source.indexOf('async function install(e)'), source.indexOf("el('uploadForm').onsubmit"));
+  const form = {}, sent = [], errors = [];
+  const state = { bootId: 12, zones: [{ active: false, name: 'Lawn' }] };
+  const ctx = vm.createContext({
+    running: false, BOOT: 12, firmwareSelect: { value: 'firmware' },
+    el: () => form, busy() {}, waiting() {}, show() {}, bar: {},
+    githubFirmwareUrl: value => value, get: url => url === '/status' ? state : 'binary',
+    inspectImage: () => 'image', confirm: () => false,
+    document: { querySelector: () => ({}) },
+    send: (...args) => sent.push(args), fail: message => errors.push(message)
+  });
+  vm.runInContext(handler, ctx);
+  const run = () => ctx.install({ currentTarget: form, preventDefault() {} });
+  await run();
+  assert.deepEqual(sent, [['binary', 'image']]);
+  state.zones[0].active = true;
+  await run();
+  state.zones[0].active = false;
+  state.bootId++;
+  await run();
+  state.bootId--;
+  ctx.inspectImage = () => { throw Error('Invalid firmware'); };
+  await run();
+  assert.equal(sent.length, 1);
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /restarted/);
+  assert.equal(errors[1], 'Invalid firmware');
+});

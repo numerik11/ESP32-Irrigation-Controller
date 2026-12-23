@@ -6,210 +6,86 @@
   <title>ESP32 Irrigation Firmware Update</title>
   <script type="module" src="https://unpkg.com/esp-web-tools@latest/dist/web/install-button.js?module"></script>
   <style>
-    :root {
-      color-scheme: light dark;
-      font-family: Arial, Helvetica, sans-serif;
-      background: #f5f7f8;
-      color: #1f2933;
-    }
+:root{color-scheme:light dark;--bg:#f2f6ff;--panel:#fff;--ink:#000;--muted:#000;--banner:#cfe4ff;--action:#81b8ff;--edge:#d6e1e6;--accent:#1d4ed8;--tint:#dcecff;--warn:#854910;--amber:#fff2dc;--bad:#b82139}
+@media(prefers-color-scheme:dark){:root{--bg:#081326;--panel:#101e35;--ink:#fff;--muted:#fff;--banner:#123b7c;--action:#1d55bd;--edge:#2d4857;--accent:#93c5fd;--tint:#183963;--warn:#ffd594;--amber:#3b301f;--bad:#ff9caa}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+main{width:min(940px,100%);margin:auto;padding:24px}nav,nav strong,.row,.mark{display:flex;align-items:center;gap:12px}
+nav{flex-wrap:wrap;margin-bottom:20px;gap:18px}nav strong{margin-right:auto;font-size:17px;letter-spacing:-.4px;gap:8px}
+nav svg{color:var(--accent)}a{color:var(--ink);font-weight:650;text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:4px}a:hover{text-decoration:underline}
+header{background:var(--banner);color:var(--ink);border-radius:18px;padding:26px 28px;position:relative;isolation:isolate;overflow:hidden}
+header:before{content:'';position:absolute;inset:0;z-index:-1;background:repeating-radial-gradient(ellipse 310px 240px at 98% -42%,transparent 0 13px,#5295f738 14px,transparent 15px 21px);mask-image:linear-gradient(135deg,transparent 50%,black)}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,34px);letter-spacing:-1px;line-height:1.25}h2{font-size:20px;line-height:1.25;letter-spacing:-.5px}
+.kicker,header small{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.4px;color:var(--ink);margin-bottom:5px}
+.metrics{border-top:1px solid #5087c960;display:grid;grid-template-columns:1.2fr 1fr 1.6fr 1fr;gap:16px;padding-top:16px;margin-top:20px;font-variant-numeric:tabular-nums}
+.metrics small{color:var(--ink);letter-spacing:.7px}.metrics b{font-size:16px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px}
+.panel{display:flex;flex-flow:column;gap:14px;background:var(--panel);border:1px solid var(--edge);box-shadow:0 3px 8px #0e324407;border-radius:16px;min-width:0;padding:22px}
+.mark{color:var(--accent);background:var(--tint);width:42px;height:42px;border-radius:13px;justify-content:center;flex:none}
+p,small,details,.update-count{color:var(--muted)}p{font-size:14px}label,summary{font-weight:650;font-size:14px}summary{cursor:pointer;color:var(--ink)}
+input,select,button,.btn{font:inherit;width:100%;border-radius:10px;padding:12px;min-width:0;min-height:46px}
+input,select{background:var(--bg);color:var(--ink);border:1px solid var(--edge);font-size:15px}
+input::placeholder{color:var(--ink);opacity:.7}input[type=file]{font-size:13px;padding:8px}input::file-selector-button{border:0;border-radius:7px;background:var(--panel);color:var(--ink);padding:8px;cursor:pointer;font-weight:650;margin-right:10px}
+button,.btn{background:var(--action);color:var(--ink);border:0;font-weight:650;cursor:pointer;text-align:center;display:block}
+button:hover,.btn:hover{filter:brightness(1.1)}:focus-visible{outline:3px solid #de9426;outline-offset:3px}button:disabled{opacity:.6;cursor:wait}
+.secondary{border:1px solid var(--edge);background:var(--panel);color:var(--ink)}
+.panel>button:last-child,.panel>.bottom{margin-top:auto}
+.warn{padding:12px 16px;background:var(--amber);color:var(--ink);border-left:4px solid #e1992e;border-radius:10px;margin-top:16px}
+#status{font-weight:650;color:var(--ink);overflow-wrap:anywhere}#status[data-error],.error{color:var(--bad)}
+progress{width:100%;accent-color:var(--accent);margin-bottom:8px}footer{margin:16px 0}footer:has(#status:empty){margin:0}
+details{font-size:14px;border-top:1px solid var(--edge);padding:14px 0;margin-top:18px}details p{margin-top:10px}
+[hidden]{display:none!important}
+@media(max-width:680px){main{padding:16px}nav{gap:12px;font-size:14px;margin-bottom:14px}nav strong{width:100%}header,.panel{padding:17px}.metrics{grid-template-columns:1fr 1fr;gap:12px}.metrics b{font-size:14px}.grid{grid-template-columns:1fr;gap:12px;margin-top:12px}.panel{gap:12px}input,select{font-size:16px}.warn{font-size:13px;margin-top:12px}}
 
-    body {
-      margin: 0;
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
-      padding: 24px;
-    }
+.version-panel{display:grid;grid-template-columns:1.4fr 1fr;gap:18px;align-items:center;margin:18px 0 0}
+.version-panel select{margin-top:6px}.versions{display:flex;gap:24px}.versions b{display:block;font-size:18px}
+#versionStatus{margin-top:5px;font-size:13px;color:var(--muted)}#versionStatus.ok{color:var(--ink)}
+#updateCount{font-size:13px;color:var(--ink);margin-top:10px}.row button{width:auto}
+#otaConnect{display:grid;gap:9px}#firmwareLink{font-family:monospace;font-size:13px}
+#installer{display:block;--esp-tools-button-color:#2563eb}
+.panel details{margin:0;padding-bottom:0}
+@media(max-width:680px){.version-panel{grid-template-columns:1fr;gap:10px}.versions{justify-content:space-between}}
+</style></head><body><main>
+<nav><strong><svg width="26" height="30" viewBox="0 0 26 30" fill="none" aria-hidden="true"><path fill="currentColor" d="M13 1C10 6 2 13 2 19a11 11 0 0 0 22 0C24 13 16 6 13 1Z"/><path d="M7 19q0 5 6 6" stroke="white" stroke-width="2" stroke-linecap="round"/></svg>ESP32 Irrigation</strong><a href="https://github.com/numerik11/ESP32-Irrigation-Controller">Project guide ↗</a></nav>
+<header><span class="kicker">ESP32 &amp; ESP32-S3</span><h1>Firmware installer</h1><div class="update-count" id="updateCount" aria-live="polite">Checking update count…</div></header>
+<section class="version-panel panel" aria-label="Firmware versions">
+<div><label for="board">Controller board</label>
+<select id="board"><option value="esp32-dev/manifest.json">ESP32 Dev Module</option>
+<option value="esp32-s3-devkitc-1/manifest.json">ESP32-S3 DevKitC-1 (16 MB flash, DIO)</option></select></div>
+<div><div class="versions"><div><small>Installed</small><b id="currentVersion">Unknown</b></div>
+<div><small>Available</small><b id="availableVersion">Checking…</b></div></div>
+<div class="version-status unknown" id="versionStatus" role="status"></div></div>
+</section>
+<p id="s3Note" class="warn" hidden><b>16 MB S3 only.</b> For a LittleFS startup failure, use USB to install the DIO bootloader, even if version 3.3.6 appears up to date. A full erase removes settings and schedules.</p>
+<div class="grid">
+<section class="panel">
+<div class="row"><span class="mark"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M7 3v5m10-5v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v4"/></svg></span><h2>Install over USB</h2></div>
+<p>For a first installation, bootloader update or recovery. Use Chrome or Edge on a computer.</p>
+<ol style="margin:0;padding-left:20px;line-height:1.9"><li>Connect a USB data cable.</li><li>Close any serial monitor.</li><li>Choose the controller’s USB port.</li></ol>
+<div class="installer bottom"><esp-web-install-button id="installer"><button slot="activate">Connect via USB</button>
+<p slot="unsupported">Open in Chrome or Edge on a desktop to use USB.</p><p slot="not-allowed">USB installation requires HTTPS or localhost.</p></esp-web-install-button></div>
+</section>
+<section class="panel">
+<div class="row"><span class="mark"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 8q10-9 20 0M5 12q7-6 14 0M8 16q4-4 8 0M12 20h.01"/></svg></span><h2>Update over Wi-Fi</h2></div>
+<p id="otaConnectHelp">Open controller OTA, sign in and choose Download and install. Older versions may ask you to paste the link below.</p>
+<div class="row"><input id="firmwareLink" type="url" readonly aria-label="GitHub firmware URL for selected board"><button id="copyLink" class="secondary">Copy</button></div>
+<a id="firmwareDownload" href="esp32-dev/firmware.bin?v=3.3.6-ota-d930a2da" download>Download application .bin ↓</a>
+<form id="otaConnect" class="bottom"><label for="controllerAddress">Controller IP address or hostname</label>
+<input id="controllerAddress" value="espirrigation.local" placeholder="192.168.1.100" required spellcheck="false" autocapitalize="none" aria-describedby="otaConnectHelp">
+<button type="submit">Open controller OTA ↗</button></form>
+</section></div>
+<details><summary>What's included in version 3.3.6?</summary><p>This build adds one-click GitHub updates and a blue theme for light and dark modes. The Home page shows the global runtime factor. Temperature-triggered second runs use the saved Run Time 2. The revised 16 MB S3 USB package also includes the DIO bootloader.</p></details>
+</main>
+<script>
+    const copyLink=document.getElementById('copyLink');
+    copyLink.onclick=async()=>{
+      const field=document.getElementById('firmwareLink');
+      try{await navigator.clipboard.writeText(field.value);copyLink.textContent='Copied'}
+      catch{field.focus();field.select();copyLink.textContent='Selected'}
+      setTimeout(()=>copyLink.textContent='Copy',2000);
+    };
 
-    main {
-      width: min(100%, 520px);
-      background: #ffffff;
-      border: 1px solid #d8dee4;
-      border-radius: 8px;
-      padding: 24px;
-      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
-    }
-
-    h1 {
-      margin: 0 0 16px;
-      font-size: 24px;
-      line-height: 1.2;
-    }
-
-    .version-panel {
-      display: grid;
-      gap: 10px;
-      margin: 18px 0 0;
-      padding: 14px;
-      border: 1px solid #d8dee4;
-      border-radius: 8px;
-      background: #f8fafc;
-    }
-
-    .version-row {
-      display: flex;
-      justify-content: space-between;
-      gap: 12px;
-      align-items: baseline;
-    }
-
-    .version-label {
-      color: #52606d;
-      font-size: 13px;
-      font-weight: 700;
-    }
-
-    .version-value {
-      font-weight: 800;
-      text-align: right;
-    }
-
-    .version-status {
-      padding-top: 10px;
-      border-top: 1px solid #d8dee4;
-      font-weight: 800;
-    }
-
-    .version-status.ok {
-      color: #2563eb;
-    }
-
-    .version-status.update {
-      color: #b45309;
-    }
-
-    .version-status.unknown {
-      color: #52606d;
-    }
-
-    .update-count {
-      padding-top: 10px;
-      border-top: 1px solid #d8dee4;
-      color: #52606d;
-      font-size: 14px;
-      font-weight: 700;
-    }
-
-    label {
-      display: block;
-      margin-bottom: 8px;
-      font-weight: 700;
-    }
-
-    select {
-      width: 100%;
-      min-height: 44px;
-      padding: 8px 10px;
-      border: 1px solid #b8c2cc;
-      border-radius: 6px;
-      font: inherit;
-      background: #ffffff;
-      color: #1f2933;
-    }
-
-    #otaConnect { margin-top: 20px; }
-    #controllerAddress { box-sizing: border-box; width: 100%; padding: 10px; font: inherit; color: inherit; background: transparent; border: 1px solid #b8c2cc; border-radius: 6px; }
-    #otaConnect button { margin-top: 10px; padding: 10px 16px; border: 0; border-radius: 6px; background: #2563eb; color: white; font: inherit; cursor: pointer; }
-    #otaConnect button:focus-visible { outline: 3px solid #60a5fa; outline-offset: 3px; }
-
-    .installer {
-      margin-top: 20px;
-    }
-
-    p {
-      margin: 16px 0 0;
-      color: #52606d;
-      line-height: 1.45;
-    }
-
-    @media (prefers-color-scheme: dark) {
-      :root {
-        background: #111827;
-        color: #f3f4f6;
-      }
-
-      main {
-        background: #1f2937;
-        border-color: #374151;
-      }
-
-      select {
-        background: #111827;
-        color: #f3f4f6;
-        border-color: #4b5563;
-      }
-
-      .version-panel {
-        background: #111827;
-        border-color: #374151;
-      }
-
-      .version-label {
-        color: #cbd5e1;
-      }
-
-      .version-status {
-        border-top-color: #374151;
-      }
-
-      .update-count {
-        color: #cbd5e1;
-        border-top-color: #374151;
-      }
-
-      p {
-        color: #cbd5e1;
-      }
-    }
-  </style>
-</head>
-<body>
-  <main>
-    <h1>ESP32 Irrigation Firmware Update</h1>
-
-    <label for="board">Board</label>
-    <select id="board">
-      <option value="esp32-dev/manifest.json">ESP32 Dev Module</option>
-      <option value="esp32-s3-devkitc-1/manifest.json">ESP32-S3 DevKitC-1 (16 MB flash, DIO)</option>
-    </select>
-
-    <section class="version-panel" aria-label="Firmware versions">
-      <div class="version-row">
-        <span class="version-label">Current installed</span>
-        <span class="version-value" id="currentVersion">Unknown</span>
-      </div>
-      <div class="version-row">
-        <span class="version-label">Available update</span>
-        <span class="version-value" id="availableVersion">Loading...</span>
-      </div>
-      <div class="version-status unknown" id="versionStatus">Open this page from the controller Setup page to compare versions.</div>
-      <div class="update-count" id="updateCount" aria-live="polite">Loading successful updates...</div>
-    </section>
-
-    <p>Version 3.3.6 uses the saved Run Time 2 exactly when its temperature rule starts a second run. The Home page shows the live Global Runtime Factor beside Tank Reserve.</p>
-
-    <p id="s3Note" hidden><strong>ESP32-S3 with 16 MB flash only.</strong> If LittleFS formatting failed and the setup network never appeared, install over USB to replace the bootloader. Browser OTA updates only the application. This fix keeps version 3.3.6, so the version check may say ?Up to date?. A full erase removes saved settings and schedules.</p>
-
-    <div class="installer">
-      <esp-web-install-button id="installer"></esp-web-install-button>
-    </div>
-
-    <p><a id="firmwareDownload" href="esp32-dev/firmware.bin?v=3.3.6-s3-dio16" download>Download application .bin for Browser OTA</a></p>
-    <label for="firmwareLink">GitHub URL for Browser OTA</label>
-    <input id="firmwareLink" type="url" readonly style="width:100%;padding:10px" aria-label="GitHub firmware URL for selected board">
-    <p>Copy this URL into the controller's Browser OTA page, or download the .bin and upload it there.</p>
-    <form id="otaConnect">
-      <label for="controllerAddress">Controller IP address or hostname</label>
-      <input id="controllerAddress" type="text" value="espirrigation.local" placeholder="192.168.1.100" required spellcheck="false" autocapitalize="none" aria-describedby="otaConnectHelp">
-      <button type="submit">Open controller OTA</button>
-      <p id="otaConnectHelp">Opens the controller's Browser OTA page in a new tab. Use an address reachable from this browser and sign in with your OTA password.</p>
-    </form>
-    <p>Use Chrome or Edge. Connect the board by USB, choose the matching board, then install.</p>
-  </main>
-
-  <script>
-    const updaterVersion = "3.3.6";
-    const updaterBuild = "3.3.6-s3-dio16";
+const updaterVersion = "3.3.6";
+    const updaterBuild = "3.3.6-ota-d930a2da";
     const counterUrl = "https://irrigation-update-counter.beaukacz86.workers.dev";
     const board = document.getElementById("board");
     const installer = document.getElementById("installer");
@@ -322,6 +198,7 @@
     }
 
     async function updateManifest() {
+      const request=updateManifest.request={};
       const s3Note = document.getElementById('s3Note');
       if (s3Note) s3Note.hidden = !board.value.startsWith('esp32-s3-devkitc-1/');
       const url = manifestUrl();
@@ -334,10 +211,12 @@
         const response = await fetch(url, { cache: "reload" });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const manifest = await response.json();
+        if(request!==updateManifest.request)return;
         if (typeof manifest.version !== "string") throw new Error("Manifest version is missing");
         setStatus(manifest.version);
         loadUpdateCount(manifest.version);
       } catch (error) {
+        if(request!==updateManifest.request)return;
         setStatus("");
         loadUpdateCount("");
       }

@@ -190,8 +190,10 @@ For installations with browser update support:
 1. Open **Setup → Firmware Updates** and set an OTA password of **8–64 characters**.
 2. Open `http://<controller-ip>/update`.
 3. Sign in with username **admin** and your OTA password.
-4. Select the matching **application `.bin`** file and upload it.
-5. Keep the controller powered until it finishes and restarts.
+4. Under **Install from GitHub**, check the board and choose **Download and install**. If watering is active, confirm whether to stop it.
+5. Keep the page open and the controller powered until the browser verifies the restart. Updating clears queued runs.
+
+For a local file, choose **Review file**, then **Install and restart**. Older versions may require a file upload or a GitHub link.
 
 Use an application binary, not a merged full-flash image.
 

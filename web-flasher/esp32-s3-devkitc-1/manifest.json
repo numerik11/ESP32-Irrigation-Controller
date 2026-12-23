@@ -7,19 +7,19 @@
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "bootloader.bin?v=3.3.6-s3-dio16",
+          "path": "bootloader.bin?v=3.3.6-ota-d930a2da",
           "offset": 0
         },
         {
-          "path": "partitions.bin?v=3.3.6-s3-dio16",
+          "path": "partitions.bin?v=3.3.6-ota-d930a2da",
           "offset": 32768
         },
         {
-          "path": "boot_app0.bin?v=3.3.6-s3-dio16",
+          "path": "boot_app0.bin?v=3.3.6-ota-d930a2da",
           "offset": 57344
         },
         {
-          "path": "firmware.bin?v=3.3.6-s3-dio16",
+          "path": "firmware.bin?v=3.3.6-ota-d930a2da",
           "offset": 65536
         }
       ]
