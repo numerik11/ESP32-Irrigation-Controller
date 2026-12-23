@@ -49,3 +49,21 @@ for (const target of ["esp32-dev", "esp32-s3-devkitc-1"]) {
     );
   });
 }
+
+test("S3 USB recovery package uses DIO and the 16 MB LittleFS layout", async () => {
+  const dir = path.join(repositoryRoot, "web-flasher", "esp32-s3-devkitc-1");
+  for (const name of ["bootloader.bin", "firmware.bin"]) {
+    const image = await readFile(path.join(dir, name));
+    assert.equal(image[2], 2, name + " must use DIO");
+    assert.equal(image[3] >> 4, 4, name + " must specify 16 MB");
+    if (name === "bootloader.bin") {
+      // The old bootloader also advertised DIO but attempted to switch to QIO.
+      assert.ok(!image.includes("Failed to set QIE"), "check the bootloader build mode");
+    }
+  }
+  const table = parsePartitionTable(await readFile(path.join(dir, "partitions.bin")));
+  const fs = table.find(entry => entry.label === "spiffs");
+  assert.equal(fs?.offset, 0xc90000);
+  assert.equal(fs.size, 0x360000);
+  assert.ok(table.every(entry => entry.offset + entry.size <= 0x1000000));
+});

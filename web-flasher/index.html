@@ -170,7 +170,7 @@
     <label for="board">Board</label>
     <select id="board">
       <option value="esp32-dev/manifest.json">ESP32 Dev Module</option>
-      <option value="esp32-s3-devkitc-1/manifest.json">ESP32-S3 DevKitC-1</option>
+      <option value="esp32-s3-devkitc-1/manifest.json">ESP32-S3 DevKitC-1 (16 MB flash, DIO)</option>
     </select>
 
     <section class="version-panel" aria-label="Firmware versions">
@@ -188,11 +188,13 @@
 
     <p>Version 3.3.6 uses the saved Run Time 2 exactly when its temperature rule starts a second run. The Home page shows the live Global Runtime Factor beside Tank Reserve.</p>
 
+    <p id="s3Note" hidden><strong>ESP32-S3 with 16 MB flash only.</strong> If LittleFS formatting failed and the setup network never appeared, install over USB to replace the bootloader. Browser OTA updates only the application. This fix keeps version 3.3.6, so the version check may say ?Up to date?. A full erase removes saved settings and schedules.</p>
+
     <div class="installer">
       <esp-web-install-button id="installer"></esp-web-install-button>
     </div>
 
-    <p><a id="firmwareDownload" href="esp32-dev/firmware.bin?v=3.3.6-runtime-factor" download>Download application .bin for Browser OTA</a></p>
+    <p><a id="firmwareDownload" href="esp32-dev/firmware.bin?v=3.3.6-s3-dio16" download>Download application .bin for Browser OTA</a></p>
     <label for="firmwareLink">GitHub URL for Browser OTA</label>
     <input id="firmwareLink" type="url" readonly style="width:100%;padding:10px" aria-label="GitHub firmware URL for selected board">
     <p>Copy this URL into the controller's Browser OTA page, or download the .bin and upload it there.</p>
@@ -207,7 +209,7 @@
 
   <script>
     const updaterVersion = "3.3.6";
-    const updaterBuild = "3.3.6-runtime-factor";
+    const updaterBuild = "3.3.6-s3-dio16";
     const counterUrl = "https://irrigation-update-counter.beaukacz86.workers.dev";
     const board = document.getElementById("board");
     const installer = document.getElementById("installer");
@@ -320,6 +322,8 @@
     }
 
     async function updateManifest() {
+      const s3Note = document.getElementById('s3Note');
+      if (s3Note) s3Note.hidden = !board.value.startsWith('esp32-s3-devkitc-1/');
       const url = manifestUrl();
       const imagePath = board.value.replace('manifest.json', 'firmware.bin');
       document.getElementById('firmwareDownload').href = imagePath + '?v=' + updaterBuild;

@@ -7,9 +7,21 @@ Goto: https://numerik11.github.io/ESP32-Irrigation-Controller/web-flasher/
 ## Boards
 
 - ESP32 Dev Module
-- ESP32-S3 DevKitC-1
+- ESP32-S3 DevKitC-1 with 16 MB of flash (N16)
 
 ## Use
+
+### ESP32-S3 first installation and recovery
+
+The revised 3.3.6 USB package uses a DIO bootloader. On the tested 16 MB
+board, this resolved the QIE warning and LittleFS format failure that stopped
+startup before the Wi-Fi portal. Check the flash capacity before installing.
+The 16 MB image is incompatible with 4 MB and 8 MB boards.
+
+For this bootloader fix, use the USB installer even if the version check says
+"Up to date". Browser OTA only replaces the application. A full erase clears
+saved settings and schedules. On first boot with no saved Wi-Fi, connect to
+`ESPIrrigationAP` and open http://192.168.4.1/.
 
 ### Version 3.3.6: saved Run Time 2 and Home runtime factor
 
@@ -128,9 +140,12 @@ After rebuilding firmware, copy the generated files from `.pio/build/<env>/` int
 - `partitions.bin`
 - `firmware.bin`
 
-The published ESP32-S3 installer uses the 4 MB `min_spiffs.csv` OTA partition
-layout and DIO flash mode. Build its image with those settings so the firmware,
-bootloader, and partition table match the manifest.
+The S3 package uses `default_16MB.csv`, with two 0x640000-byte application slots
+and LittleFS at 0xC90000. Build the S3 bootloader and application together
+with DIO flash mode, `dio_qspi` memory type, 16 MB flash, an 80 MHz flash clock,
+an 80 MHz CPU, `ARDUINO_USB_CDC_ON_BOOT=0` and `ENABLE_OTA=1`. Serial logs
+use the USB-to-UART port at 115200 baud. Changing only the image header can
+leave a bootloader that attempts to enable QIO.
 
 Also include `boot_app0.bin` from:
 
