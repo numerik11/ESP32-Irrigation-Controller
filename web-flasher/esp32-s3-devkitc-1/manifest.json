@@ -1,25 +1,25 @@
 {
   "name": "ESP32 Irrigation Controller - ESP32-S3 DevKitC-1",
-  "version": "3.3.6",
+  "version": "3.3.7",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "bootloader.bin?v=3.3.6-ota-d930a2da",
+          "path": "bootloader.bin?v=3.3.7",
           "offset": 0
         },
         {
-          "path": "partitions.bin?v=3.3.6-ota-d930a2da",
+          "path": "partitions.bin?v=3.3.7",
           "offset": 32768
         },
         {
-          "path": "boot_app0.bin?v=3.3.6-ota-d930a2da",
+          "path": "boot_app0.bin?v=3.3.7",
           "offset": 57344
         },
         {
-          "path": "firmware.bin?v=3.3.6-ota-d930a2da",
+          "path": "firmware.bin?v=3.3.7",
           "offset": 65536
         }
       ]

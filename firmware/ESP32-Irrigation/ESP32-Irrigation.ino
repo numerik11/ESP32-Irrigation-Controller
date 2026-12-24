@@ -58,7 +58,7 @@ extern "C" {
 // ---------- Hardware ----------
 static const char kFirmwareSignature[] __attribute__((used)) =
   "Original author: Beau Kaczmarek - https://github.com/numerik11/ESP32-Irrigation-Controller";
-static const char kFirmwareVersion[] = "3.3.6";
+static const char kFirmwareVersion[] = "3.3.7";
 static const char kFirmwareBuildDate[] = __DATE__ " " __TIME__;
 static const char kUpdateReportUrl[] =
   "https://irrigation-update-counter.beaukacz86.workers.dev/v1/report";
@@ -721,6 +721,7 @@ void drawManualSelection();
 bool isValidAdcPin(int pin);
 bool isValidGpioPin(int pin);
 bool isValidPhotoPin(int pin);
+static bool anyZoneActive();
 void updateStatusPixel();
 void initStatusLedPwm();
 void updateStatusLedPwm();
@@ -1355,49 +1356,14 @@ static void stopAutoZonesForBlock() {
 void updateStatusPixel() {
   if (!statusPixelReady) return;
 
-  // Default: ready/idle = soft green breathe.
-  uint8_t r = 0, g = statusPixelPulseLevel(1800, 1, 18), b = 0;
-
-  // Is any zone currently active?
-  bool anyZoneOn = false;
-  for (int i = 0; i < (int)zonesCount; i++) {
-    if (zoneActive[i]) { anyZoneOn = true; break; }
-  }
-
-  const uint32_t sinceBootMs = millis() - bootMillis;
-  if (sinceBootMs < 3000U) {
-    // Boot: cyan breathe.
-    uint8_t level = statusPixelPulseLevel(1200, 6, 24);
-    r = 0; g = level; b = level;
-  } else if (WiFi.status() != WL_CONNECTED) {
-    // Wi-Fi disconnected: violet double flash.
-    bool on = statusPixelWindowOn(1100, 0, 120) || statusPixelWindowOn(1100, 180, 120);
-    r = on ? 2 : 0;
-    g = 0;
-    b = on ? 1 : 0;
-  } else if (anyZoneOn) {
-    // Watering in progress: solid blue.
-    r = 0; g = 0; b = 3;
-  } else if (!systemMasterEnabled || isPausedNow()) {
-    // Master off / pause: red slow pulse.
-    r = statusPixelPulseLevel(1400, 2, 26);
-    g = 0;
-    b = 0;
+  // Manual watering can run during a delay. Show actual watering first.
+  if (anyZoneActive()) {
+    statusPixelSet(0, 0, statusPixelPulseLevel(1600, 2, 30));
   } else if (rainActive || windActive || isBlockedNow()) {
-    // Weather / cooldown blocking: amber heartbeat.
-    bool on = statusPixelWindowOn(1300, 0, 110) || statusPixelWindowOn(1300, 170, 110);
-    r = on ? 3 : 0;
-    g = on ? 1 : 0;
-    b = 0;
-  } else if (useGpioFallback) {
-    // Fallback mode: teal pulse to distinguish degraded I/O from normal ready.
-    uint8_t level = statusPixelPulseLevel(1500, 1, 22);
-    r = 0;
-    g = level;
-    b = level / 3;
+    statusPixelSet(statusPixelPulseLevel(2200, 2, 26), 0, 0);
+  } else {
+    statusPixelSet(0, statusPixelWindowOn(3000, 0, 450) ? 18 : 0, 0);
   }
-
-  statusPixelSet(r,g,b);
 }
 
 // --- Cancel helper: cancel a (would-be) start instead of queueing ---
@@ -1930,7 +1896,6 @@ static void mdnsStart() {
 
 // ---------- GPIO fallback helpers ----------
 inline bool isValidOutputPin(int pin);
-static bool anyZoneActive();
 
 inline int gpioLevelForPolarity(bool on, bool activeLow) {
   if (activeLow) {
@@ -2376,8 +2341,7 @@ static void configureStatusPixel() {
   }
   if (statusPixelReady || !statusPixel.numPixels()) return;
   statusPixel.begin();
-  // The colour values already limit brightness. Scaling again collapsed the
-  // idle fade to just three distinct green levels.
+  // The pulse levels already limit brightness. Scaling again reduces fade resolution.
   statusPixelReady = true;
   statusPixelLastColor = UINT32_MAX;
 }
@@ -3708,7 +3672,7 @@ void setup() {
   initStatusLedPwm();
 
   configureStatusPixel();
-  statusPixelSet(0, 0, 2); // boot = blue
+  statusPixelSet(0, 0, 0); // Leave the pixel off until the first status update.
 
   applyLocalClimateOverride(true);
 
@@ -7625,7 +7589,7 @@ void handleRoot() {
   html += F("<p class='section-note'></p></div>");
   html += F("<div class='card zones-shell'>");
 
-  html += F("<div class='zone-list-head'><h3>Zone controls</h3><button type='button' class='btn btn-danger' id='stopZones'>Stop all</button></div>");
+  html += F("<div class='zone-list-head'><h3>Zone controls</h3></div>");
   html += F("<div class='zone-list'>");
 
   for (int z = 0; z < (int)zonesCount; z++) {
@@ -7700,7 +7664,7 @@ void handleRoot() {
   html += F("<div class='wrap section-block controls-shell' id='controls-section'><div class='section-head'><div><div class='section-kicker'>Actions</div></div>");
   html += F("<p class='section-note'></p></div>");
   html += F("<div class='action-grid'>");
-  html += F("<div class='card action-card'><div class='action-copy'><h3>Quick Actions</h3><p>Stop active and queued watering. Future schedules stay enabled.</p></div><div class='toolbar'><button class='btn btn-danger' id='btn-clear-delays'>Stop All</button><button class='btn btn-secondary' id='btn-resume'>Resume</button><button class='btn btn-danger' id='rebootBtn'>Reboot</button></div></div>");
+  html += F("<div class='card action-card'><div class='action-copy'><h3>Quick Actions</h3><p>Resume paused watering or restart the controller.</p></div><div class='toolbar'><button class='btn btn-secondary' id='btn-resume'>Resume</button><button class='btn btn-danger' id='rebootBtn'>Reboot</button></div></div>");
   html += F("<div class='card action-card'><div class='action-copy'><h3>Controller settings</h3><p>Change watering rules or review recent runs.</p></div><div class='toolbar'><a class='btn' href='/setup'>Open Setup</a><a class='btn btn-secondary' href='/events'>View Events</a></div></div>");
   html += F("</div></div>");
   flush();
@@ -7734,7 +7698,7 @@ async function runCommand(url,body,element){
     if(url!='/submit')setTimeout(refreshStatus,200);
     return true;
   }catch(e){
-    const action=url==='/submit'?'Schedule save':url==='/clear_delays'?'Stop All':'Command';
+    const action=url==='/submit'?'Schedule save':'Command';
     notice.querySelector('span').textContent=action+' not confirmed. '+(e.name==='AbortError'?'Request timed out. Check the controller.':e.message);
     notice.hidden=false;
     return false;
@@ -7760,8 +7724,6 @@ function bindAction(id,url,body){
   const button=document.getElementById(id);
   button?.addEventListener('click',()=>runCommand(url,body,button));
 }
-bindAction('stopZones','/clear_delays','a=1');
-bindAction('btn-clear-delays','/clear_delays','a=1');
 bindAction('btn-pause-24','/pause','sec=86400');
 bindAction('btn-pause-7d','/pause','sec=604800');
 bindAction('btn-resume','/resume','x=1');
@@ -8017,13 +7979,18 @@ void handleSetupPage() {
   #endif
   String latStr = isfinite(meteoLat) ? String(meteoLat, 6) : String("");
   String lonStr = isfinite(meteoLon) ? String(meteoLon, 6) : String("");
-  String setupWeatherLabel = meteoLocation.length() ? meteoLocation : String("Open-Meteo ready");
-  String setupDisplayLabel = !displayEnabled ? String("Display disabled") : (displayUseTft ? String("TFT display") : String("OLED display"));
-  String setupTankLabel = tankEnabled ? String("Tank Enabled") : String("City Water");
-  String setupTzLabel = (tzMode == TZ_FIXED) ? String("Fixed offset") : String("POSIX timezone");
-  String setupModelLabel = cleanMeteoModel(meteoModel);
-  if (setupModelLabel == "best_match") setupModelLabel = "Best match";
-  else setupModelLabel.replace("_", " ");
+  String setupTzLabel;
+  if (tzMode == TZ_FIXED) {
+    const int minutes = abs((int)tzFixedOffsetMin);
+    char offset[16];
+    snprintf(offset, sizeof(offset), "UTC%c%02d:%02d", tzFixedOffsetMin < 0 ? '-' : '+', minutes / 60, minutes % 60);
+    setupTzLabel = offset;
+  } else {
+    const char* mapped = posixForIanaZone(tzIANA);
+    setupTzLabel = (mapped && (tzMode == TZ_IANA || tzPosix == mapped)) ? htmlEscape(tzIANA) : String("Custom POSIX");
+    setupTzLabel.replace('_', ' ');
+    setupTzLabel.replace("/", "/<wbr>");
+  }
   int setupMoistureRaw = moistureRaw();
   int setupMoisturePct = moisturePercent();
   int setupMeteoVolumePct = meteoMoistureVolumePercent();
@@ -8059,18 +8026,23 @@ void handleSetupPage() {
   html += F(" - Start with zones and water source, then set weather, time, display, and hardware pins.</div></div>");
   html += F("<div class='theme-switch'><span>Light</span><label class='switch'><input type='checkbox' id='themeToggle'><span class='slider'></span></label><span>Dark</span></div>");
   html += F("</div>");
-  html += F("<div class='setup-hero badges-only'><div class='setup-overview-title'>Current Configuration</div><div class='setup-badges'>");
-  html += F("<div class='setup-badge'><div class='setup-badge-k'>Zone Count</div><div class='setup-badge-v'>"); html += String(zonesCount); html += F(" configured</div></div>");
-  html += F("<div class='setup-badge'><div class='setup-badge-k'>Display</div><div class='setup-badge-v'>"); html += setupDisplayLabel; html += F("</div></div>");
-  html += F("<div class='setup-badge'><div class='setup-badge-k'>Water Source</div><div class='setup-badge-v'>"); html += setupTankLabel; html += F("</div></div>");
-  html += F("<div class='setup-badge'><div class='setup-badge-k'>Timezone Mode</div><div class='setup-badge-v'>"); html += setupTzLabel; html += F("</div></div>");
-  html += F("<div class='setup-badge'><div class='setup-badge-k'>Forecast Site</div><div class='setup-badge-v'>"); html += setupWeatherLabel; html += F("</div></div>");
-  html += F("<div class='setup-badge'><div class='setup-badge-k'>Forecast Model</div><div class='setup-badge-v'>"); html += setupModelLabel; html += F("</div></div>");
-  html += F("</div></div>");
+  html += F("<section class='setup-hero badges-only'><h2 class='setup-overview-title'>Current Configuration</h2><div class='setup-badges'>");
+  auto configLink = [&](const char* target, const char* label, const String& value) {
+    html += F("<a class='setup-badge' href='#"); html += target;
+    html += F("'><span class='setup-badge-k'>"); html += label;
+    html += F("</span><span class='setup-badge-v'>"); html += value;
+    html += F("</span></a>");
+  };
+  configLink("pins-card", "Zones", String(zonesCount));
+  configLink("smart-card", "Smart watering", smartWateringEnabled ? "Enabled" : "Disabled");
+  configLink("tank-card", "Water source", !tankEnabled ? "City water" : justUseTank ? "Tank only" : justUseMains ? "City water" : "Auto (tank + city)");
+  configLink("display-card", "Display", !displayEnabled ? "Off" : displayUseTft ? "TFT" : "OLED");
+  configLink("timezone-card", "Timezone", setupTzLabel);
+  html += F("</div></section>");
   html += F(R"UI(<div class="find-bar"><input type="search" id="findSetting" aria-label="Find a setting" placeholder="Find a setting, e.g. rain or GPIO"><button type="button" id="findNext">Next match</button><output id="foundSettings" aria-live="polite"></output></div>)UI");
 
   html += F("<form id='setupForm' action='/configure' method='POST' novalidate>");
-  html += F("<div class='setup-nav'><a href='#smart-card'>Smart Watering</a><a href='#delays-card'>Delays &amp; Pause</a><a href='#no-water-card'>No-Watering Periods</a><a href='#weather-card'>Forecast</a><a href='#tank-card'>Water &amp; Tank</a><a href='#rain-card'>Rain Inputs</a><a href='#timezone-card'>Timezone</a><a href='#pins-card'>GPIO</a><a href='#i2c-card'>I2C</a><a href='#buttons-card'>Buttons</a><a href='#display-card'>Display</a><a href='#advanced-card'>TFT Pins</a><a href='#schedule-html-card'>Schedule CSS</a><a href='#mqtt-card'>MQTT</a><a href='#ota-card'>Firmware</a></div>");
+  html += F("<div class='setup-nav'><a href='#smart-card'>Smart Watering &amp; Delays</a><a href='#delays-card'>Delays &amp; Pause</a><a href='#no-water-card'>No-Watering Periods</a><a href='#weather-card'>Forecast</a><a href='#tank-card'>Water &amp; Tank</a><a href='#rain-card'>Rain Inputs</a><a href='#timezone-card'>Timezone</a><a href='#pins-card'>GPIO</a><a href='#i2c-card'>I2C</a><a href='#buttons-card'>Buttons</a><a href='#display-card'>Display</a><a href='#advanced-card'>TFT Pins</a><a href='#schedule-html-card'>Schedule CSS</a><a href='#mqtt-card'>MQTT</a><a href='#ota-card'>Firmware</a></div>");
   html += F("<div class='setup-actions-top'><button class='btn setup-save' type='submit' id='btn-save-setup'>Save Changes</button><a class='btn-alt' href='/'>Home</a><a class='btn-alt' href='https://numerik11.github.io/ESP32-Irrigation-Controller/web-flasher/?current=");
   html += kFirmwareVersion;
   html += F("' target='_blank' rel='noopener'>Web Flasher</a>");
@@ -8676,9 +8648,9 @@ void handleSetupPage() {
   // quick-actions + timezone JS
   html += F("<script>");
   // Merge related sections without changing control names, IDs or form ownership.
-  html += F("[['smart-card','Watering & Delays',['delays-card']],['tank-card','Water & Rain',['rain-card']],['weather-card','Forecast & Timezone',['timezone-card']],['pins-card','Hardware & Buttons',['i2c-card','buttons-card']],['display-card','Display & TFT Pins',['advanced-card']]].forEach(([id,title,children])=>{const parent=document.getElementById(id);if(!parent)return;parent.querySelector('summary').textContent=title;const body=parent.querySelector('.collapse-body');children.forEach(childId=>{const child=document.getElementById(childId);if(!child)return;const heading=document.createElement('h3');heading.textContent=child.querySelector('summary').textContent;const content=child.querySelector('.collapse-body');const section=document.createElement('section');section.id=childId;section.className='setup-merged';if(child.hasAttribute('data-tft-only'))section.setAttribute('data-tft-only','');section.append(heading);while(content.firstChild)section.append(content.firstChild);body.append(section);child.remove();document.querySelector('.setup-nav a[href=\\\"#'+childId+'\\\"]')?.remove();});const link=document.querySelector('.setup-nav a[href=\\\"#'+id+'\\\"]');if(link)link.textContent=title;});");
+  html += F("[['smart-card','Smart Watering & Delays',['delays-card']],['tank-card','Water & Rain',['rain-card']],['weather-card','Forecast & Timezone',['timezone-card']],['pins-card','Hardware & Buttons',['i2c-card','buttons-card']],['display-card','Display & TFT Pins',['advanced-card']]].forEach(([id,title,children])=>{const parent=document.getElementById(id);if(!parent)return;parent.querySelector('summary').textContent=title;const body=parent.querySelector('.collapse-body');children.forEach(childId=>{const child=document.getElementById(childId);if(!child)return;const heading=document.createElement('h3');heading.textContent=child.querySelector('summary').textContent;const content=child.querySelector('.collapse-body');const section=document.createElement('section');section.id=childId;section.className='setup-merged';if(child.hasAttribute('data-tft-only'))section.setAttribute('data-tft-only','');section.append(heading);while(content.firstChild)section.append(content.firstChild);body.append(section);child.remove();document.querySelector('.setup-nav a[href=\\\"#'+childId+'\\\"]')?.remove();});const link=document.querySelector('.setup-nav a[href=\\\"#'+id+'\\\"]');if(link)link.textContent=title;});");
   html += F("document.querySelectorAll('#setupForm>.card.narrow').forEach(card=>{const body=card.querySelector('.collapse-body');if(!body)return;const actions=document.createElement('div');actions.className='setup-card-save';const button=document.createElement('button');button.className='btn setup-save';button.type='submit';button.textContent='Save Changes';actions.append(button);body.append(actions);});");
-  html += F("function revealSetupSection(){const id=location.hash.slice(1);const target=document.getElementById(id);if(!target||!target.closest('#setupForm'))return;let node=target;while(node){if(node.tagName==='DETAILS')node.open=true;node=node.parentElement;}const details=target.querySelector('details');if(details)details.open=true;target.scrollIntoView({block:'start'});}document.querySelector('.setup-nav').addEventListener('click',event=>{const link=event.target.closest('a');if(!link)return;event.preventDefault();history.replaceState(null,'',link.hash);revealSetupSection();});window.addEventListener('hashchange',revealSetupSection);if(location.hash)revealSetupSection();");
+  html += F("function revealSetupSection(){const id=location.hash.slice(1);const target=document.getElementById(id);if(!target||!target.closest('#setupForm'))return;let node=target;while(node){if(node.tagName==='DETAILS')node.open=true;node=node.parentElement;}const details=target.querySelector('details');if(details)details.open=true;target.scrollIntoView({block:'start'});}document.querySelectorAll('.setup-nav,.setup-badges').forEach(nav=>nav.addEventListener('click',event=>{const link=event.target.closest('a');if(!link)return;event.preventDefault();history.replaceState(null,'',link.hash);revealSetupSection();}));window.addEventListener('hashchange',revealSetupSection);if(location.hash)revealSetupSection();");
   html += F(R"UI(
 {
   const search=document.getElementById('findSetting'),count=document.getElementById('foundSettings');

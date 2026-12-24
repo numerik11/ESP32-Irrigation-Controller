@@ -213,3 +213,13 @@ html[data-theme] #setupForm .setup-save{background:#2563eb;color:var(--text);box
 html[data-theme] #setupForm .setup-nav a:hover{background:var(--tint);color:var(--text)}
 
 html[data-theme] body .page-head,html[data-theme] body #setupForm .setup-save{color:var(--text);background:var(--banner)}html[data-theme] body #setupForm .setup-save{background:var(--button)}
+
+.setup-hero .setup-overview-title{font-size:1rem;letter-spacing:0;text-transform:none;margin:0 0 10px}
+.setup-hero .setup-badges{gap:8px}
+.setup-badges a.setup-badge{display:grid;align-content:center;position:relative;padding:10px 28px 10px 12px;text-decoration:none;color:var(--text);border-radius:10px}
+.setup-badges a.setup-badge::after{content:"";position:absolute;right:13px;top:50%;width:6px;height:6px;border:solid var(--text);border-width:2px 2px 0 0;transform:translateY(-50%) rotate(45deg)}
+.setup-badges a.setup-badge:is(:hover,:focus-visible){outline:2px solid #438afa;outline-offset:-2px}
+.setup-badge .setup-badge-k{font-size:.8rem;letter-spacing:0;text-transform:none;font-weight:500}
+.setup-badge .setup-badge-v{font-size:1rem;line-height:1.25;margin-top:3px}
+@media(max-width:540px){.setup-badges a.setup-badge{padding:9px 18px 9px 8px}.setup-badges a.setup-badge::after{right:8px}.setup-badge .setup-badge-v{font-size:.9rem}}
+.setup-badges a[href="#timezone-card"]{grid-column:span 2}

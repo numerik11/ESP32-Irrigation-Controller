@@ -55,7 +55,7 @@ details{font-size:14px;border-top:1px solid var(--edge);padding:14px 0;margin-to
 <div><small>Available</small><b id="availableVersion">Checking…</b></div></div>
 <div class="version-status unknown" id="versionStatus" role="status"></div></div>
 </section>
-<p id="s3Note" class="warn" hidden><b>16 MB S3 only.</b> For a LittleFS startup failure, use USB to install the DIO bootloader, even if version 3.3.6 appears up to date. A full erase removes settings and schedules.</p>
+<p id="s3Note" class="warn" hidden><b>16 MB S3 only.</b> For a LittleFS startup failure, use USB to install the DIO bootloader, even if the firmware is up to date. A full erase removes settings and schedules.</p>
 <div class="grid">
 <section class="panel">
 <div class="row"><span class="mark"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M7 3v5m10-5v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v4"/></svg></span><h2>Install over USB</h2></div>
@@ -68,12 +68,12 @@ details{font-size:14px;border-top:1px solid var(--edge);padding:14px 0;margin-to
 <div class="row"><span class="mark"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 8q10-9 20 0M5 12q7-6 14 0M8 16q4-4 8 0M12 20h.01"/></svg></span><h2>Update over Wi-Fi</h2></div>
 <p id="otaConnectHelp">Open controller OTA, sign in and choose Download and install. Older versions may ask you to paste the link below.</p>
 <div class="row"><input id="firmwareLink" type="url" readonly aria-label="GitHub firmware URL for selected board"><button id="copyLink" class="secondary">Copy</button></div>
-<a id="firmwareDownload" href="esp32-dev/firmware.bin?v=3.3.6-ota-d930a2da" download>Download application .bin ↓</a>
+<a id="firmwareDownload" href="esp32-dev/firmware.bin?v=3.3.7" download>Download application .bin ↓</a>
 <form id="otaConnect" class="bottom"><label for="controllerAddress">Controller IP address or hostname</label>
 <input id="controllerAddress" value="espirrigation.local" placeholder="192.168.1.100" required spellcheck="false" autocapitalize="none" aria-describedby="otaConnectHelp">
 <button type="submit">Open controller OTA ↗</button></form>
 </section></div>
-<details><summary>What's included in version 3.3.6?</summary><p>This build adds one-click GitHub updates and a blue theme for light and dark modes. The Home page shows the global runtime factor. Temperature-triggered second runs use the saved Run Time 2. The revised 16 MB S3 USB package also includes the DIO bootloader.</p></details>
+<details><summary>What's included in version 3.3.7?</summary><p>Setup now shows whether Smart Watering is enabled and links each configuration tile to its settings. Stop All is available on Events. The onboard RGB LED blinks green when idle, pulses blue while watering and pulses red during delays or pauses.</p></details>
 </main>
 <script>
     const copyLink=document.getElementById('copyLink');
@@ -84,8 +84,8 @@ details{font-size:14px;border-top:1px solid var(--edge);padding:14px 0;margin-to
       setTimeout(()=>copyLink.textContent='Copy',2000);
     };
 
-const updaterVersion = "3.3.6";
-    const updaterBuild = "3.3.6-ota-d930a2da";
+const updaterVersion = "3.3.7";
+    const updaterBuild = "3.3.7";
     const counterUrl = "https://irrigation-update-counter.beaukacz86.workers.dev";
     const board = document.getElementById("board");
     const installer = document.getElementById("installer");

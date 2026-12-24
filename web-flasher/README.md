@@ -13,7 +13,7 @@ Goto: https://numerik11.github.io/ESP32-Irrigation-Controller/web-flasher/
 
 ### ESP32-S3 first installation and recovery
 
-The revised 3.3.6 USB package uses a DIO bootloader. On the tested 16 MB
+The 16 MB S3 USB package uses a DIO bootloader. On the tested 16 MB
 board, this resolved the QIE warning and LittleFS format failure that stopped
 startup before the Wi-Fi portal. Check the flash capacity before installing.
 The 16 MB image is incompatible with 4 MB and 8 MB boards.
@@ -22,6 +22,12 @@ For this bootloader fix, use the USB installer even if the version check says
 "Up to date". Browser OTA only replaces the application. A full erase clears
 saved settings and schedules. On first boot with no saved Wi-Fi, connect to
 `ESPIrrigationAP` and open http://192.168.4.1/.
+
+### Version 3.3.7
+
+- Home keeps individual zone controls. To stop all watering and clear queued runs, open **Events** and select **Stop All**.
+- **Current Configuration** links to five settings and shows whether Smart Watering is enabled. Open **Smart Watering & Delays** to change it. Forecast site and model remain in the forecast settings.
+- On boards with a configured RGB status LED, a slow green blink means idle. Blue pulses indicate active watering, including manual runs. Red pulses indicate a rain or wind delay, a cooldown, a pause or a disabled master switch.
 
 ### Version 3.3.6: saved Run Time 2 and Home runtime factor
 
