@@ -35,20 +35,21 @@ Schedules run on the controller without internet once programed.
 
 See which zones are running, what is scheduled next, current weather, tank reserve, the global runtime factor and any watering delays. Start or stop watering from here.
 
-<img width="737" height="856" alt="image" src="https://github.com/user-attachments/assets/78171ce0-032e-4468-92cb-61fcb47dc339" />
+<img width="660" height="888" alt="image" src="https://github.com/user-attachments/assets/a87bdf6a-e1fb-4064-91c6-e1377ea2810d" />
+
 
 ### Setup
 
 Change your watering schedules, outputs, weather rules and optional features.
 
-<img width="726" height="741" alt="image" src="https://github.com/user-attachments/assets/ecb9c53c-8f33-4fca-8251-fe1b3beed01d" />
+<img width="643" height="856" alt="image" src="https://github.com/user-attachments/assets/22cd0e6e-08f0-4f2e-a308-5e88eb88a28f" />
 
 ### Events
 
 Review watering activity and find out why a run was delayed or skipped. You can also download the log as a CSV file.
 
 
-<img width="741" height="649" alt="image" src="https://github.com/user-attachments/assets/3baafad6-8d98-4765-930e-a2d28dda0b30" />
+<img width="669" height="728" alt="image" src="https://github.com/user-attachments/assets/3acb6984-e92b-474d-b4bf-27dc3f6e5f96" />
 
 ## Watering schedules
 
