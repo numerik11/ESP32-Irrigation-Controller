@@ -13,7 +13,7 @@ Schedules run on the controller, so watering continues even when the internet is
 
 ## 🚀 Install from your browser
 
-No Arduino IDE is required. Connect the ESP32 by USB and open:
+👉 Connect the ESP32 by USB and open:
 
 [![Install Firmware Online](https://img.shields.io/badge/⚡_Install_Firmware-2ea44f?style=for-the-badge)](https://numerik11.github.io/ESP32-Irrigation-Controller/web-flasher/) [![Android App](https://img.shields.io/badge/📱_Android_App-3ddc84?style=for-the-badge)](https://github.com/numerik11/ESP32-Irrigation-Controller/releases/tag/AndroidAPK)
 
