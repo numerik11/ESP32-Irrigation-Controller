@@ -154,3 +154,12 @@ html body .toolbar #findEvent{width:100%}
 }
 
 html body .table-wrap thead th{background:var(--banner);color:var(--text)}
+
+.table-wrap tr[hidden]{display:none!important}
+.table-wrap td[data-label="Duration"] strong{display:inline-block;background:var(--tint);border-radius:7px;padding:4px 9px;font-variant-numeric:tabular-nums}
+.table-wrap td[data-label="Source"],.table-wrap td[data-label="Details"]{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:720px){
+.table-wrap tr[data-manual] td[data-label="Start"]::before{content:"Start \00b7  "}
+.table-wrap tr[data-manual] td[data-label="Duration"]{text-align:right}
+.table-wrap tr[data-manual] td[data-label="Stop"],.table-wrap tr[data-manual] td[data-label="Status"],.table-wrap tr[data-manual] td[data-label="Source"]{grid-column:1/-1}
+}

@@ -26,3 +26,5 @@ keep the documented GitHub Pages URL, worker CORS configuration, deployment file
 verification scripts, and update-counter endpoints aligned. GitHub Actions also
 compiles the ESP32, ESP32-S3, and ESP8266 sketches with their pinned board cores
 and library dependencies.
+
+Run `python tests/test_run_history.py` from the repository root with g++ or Zig to check run pairing, log limits and duration formatting.

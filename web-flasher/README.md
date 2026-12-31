@@ -23,6 +23,12 @@ For this bootloader fix, use the USB installer even if the version check says
 saved settings and schedules. On first boot with no saved Wi-Fi, connect to
 `ESPIrrigationAP` and open http://192.168.4.1/.
 
+### Version 3.3.8
+
+Events shows each watering run once, with the zone, start, stop, duration and source. New runs use the controller timer, including runs stopped early. Older runs use the time between matching records. Missing times are marked unknown or incomplete.
+
+Download CSV still exports separate start and stop records. New stop records append a run reference, elapsed seconds and manual flag to the final field.
+
 ### Version 3.3.7
 
 - Home keeps individual zone controls. To stop all watering and clear queued runs, open **Events** and select **Stop All**.

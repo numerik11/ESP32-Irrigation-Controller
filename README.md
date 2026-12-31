@@ -46,7 +46,7 @@ Change your watering schedules, outputs, weather rules and optional features.
 
 ### Events
 
-Review watering activity and find out why a run was delayed or skipped. You can also download the log as a CSV file.
+Review each watering run in one row with its zone, start time, stop time and duration. Filter by zone, date or source, or hide manual runs. Download CSV retains the separate start and stop records.
 
 
 <img width="669" height="728" alt="image" src="https://github.com/user-attachments/assets/3acb6984-e92b-474d-b4bf-27dc3f6e5f96" />

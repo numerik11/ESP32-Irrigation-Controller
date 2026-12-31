@@ -58,7 +58,7 @@ extern "C" {
 // ---------- Hardware ----------
 static const char kFirmwareSignature[] __attribute__((used)) =
   "Original author: Beau Kaczmarek - https://github.com/numerik11/ESP32-Irrigation-Controller";
-static const char kFirmwareVersion[] = "3.3.7";
+static const char kFirmwareVersion[] = "3.3.8";
 static const char kFirmwareBuildDate[] = __DATE__ " " __TIME__;
 static const char kUpdateReportUrl[] =
   "https://irrigation-update-counter.beaukacz86.workers.dev/v1/report";
@@ -1210,15 +1210,21 @@ static bool hasActiveManualZone() {
   return false;
 }
 
-static unsigned long elapsedRunSec(int zone) {
-  if (zone < 0 || zone >= (int)MAX_ZONES) return 0;
-  if (zoneStartMs[zone] == 0) return 0;
+// A nonzero ID is the START record's byte offset plus one in the append-only log.
+static uint32_t runStartId[MAX_ZONES] = {};
 
-  unsigned long elapsed = (millis() - zoneStartMs[zone]) / 1000UL;
-  unsigned long total = zoneRunTotalSec[zone];
-  if (total == 0) total = durationForSlot(zone, 1);
-  if (total != 0 && elapsed > total) elapsed = total;
-  return elapsed;
+// The suffix stays in the existing final CSV field. Older files have no suffix.
+static bool readRunTiming(const String& line, uint32_t& id, unsigned long& seconds, bool& manual) {
+  int at = line.lastIndexOf("; Run=");
+  if (at < 0) return false;
+  unsigned long start, duration;
+  unsigned mode;
+  char extra;
+  if (sscanf(line.c_str()+at+6, "%lu:%lu:%u %c", &start, &duration, &mode, &extra) != 3 || mode > 1) return false;
+  id = start;
+  seconds = duration;
+  manual = mode != 0;
+  return true;
 }
 
 time_t parseEventTimestamp(const String& ts) {
@@ -1265,6 +1271,15 @@ void rebuildRuntimeCountersFromEvents() {
     String zone = line.substring(i1 + 1, i2);
     String ev   = line.substring(i2 + 1, i3);
     String src  = line.substring(i3 + 1, i4);
+    uint32_t id;
+    unsigned long measured;
+    bool manual;
+    if (ev == "STOPPED" && readRunTiming(line, id, measured, manual)) {
+      (manual ? totalManualRuntimeSec : totalScheduledRuntimeSec) += measured;
+      for (int i=0; i<MAX_ZONES; ++i)
+        if (activeUsed[i] && activeZone[i] == zone) activeUsed[i] = false;
+      continue;
+    }
     time_t epoch = parseEventTimestamp(ts);
     if (epoch == (time_t)-1) continue;
 
@@ -1298,7 +1313,7 @@ void rebuildRuntimeCountersFromEvents() {
 
     if (epoch >= activeStart[slot]) {
       unsigned long dur = (unsigned long)(epoch - activeStart[slot]);
-      if (activeManual[slot] || src == "MANUAL") totalManualRuntimeSec += dur;
+      if (activeManual[slot]) totalManualRuntimeSec += dur;
       else totalScheduledRuntimeSec += dur;
     }
 
@@ -5445,16 +5460,14 @@ static bool isRunLogEvent(const char* eventType) {
 void logEvent(int zone, const char* eventType, const char* source, bool rainDelayed) {
   if (!isRunLogEvent(eventType)) return;
 
-  // Track runtime for scheduled/manual runs on STOPPED events.
-  if (strcmp(eventType, "STOPPED") == 0) {
-    bool isManual = false;
-    if (zone >= 0 && zone < MAX_ZONES) {
-      isManual = zoneStartedManual[zone];
-    }
-    unsigned long dur = elapsedRunSec(zone);
-    if (isManual) totalManualRuntimeSec += dur;
-    else totalScheduledRuntimeSec += dur;
-  }
+  if (zone < 0 || zone >= MAX_ZONES) return;
+  const bool start = strcmp(eventType, "START") == 0;
+  const bool manual = zoneStartedManual[zone];
+  const uint32_t startId = runStartId[zone];
+  runStartId[zone] = 0;
+  // Capture actual valve time before flash I/O, independent of schedule or clock changes.
+  const unsigned long seconds = (millis() - zoneStartMs[zone]) / 1000UL;
+  if (!start) (manual ? totalManualRuntimeSec : totalScheduledRuntimeSec) += seconds;
 
   // Event logging uses cached weather; never starts a network request.
   float temp = curTempC;
@@ -5472,7 +5485,9 @@ void logEvent(int zone, const char* eventType, const char* source, bool rainDela
   sprintf(ts,"%04d-%02d-%02d %02d:%02d:%02d", t->tm_year+1900,t->tm_mon+1,t->tm_mday,t->tm_hour,t->tm_min,t->tm_sec);
 
   String line; line.reserve(280);
-  line += ts; line += ","; line += (zone>=0?zoneNames[zone]:String("n/a")); line += ",";
+  String name = zoneNames[zone];
+  name.replace(',', ' ');
+  line += ts; line += ","; line += name; line += ",";
   line += eventType; line += ","; line += source; line += ",";
   line += (rainDelayed?"Active":"Off"); line += ",";
   line += String(temp,1); line += ","; line += String(hum); line += ",";
@@ -5494,9 +5509,14 @@ void logEvent(int zone, const char* eventType, const char* source, bool rainDela
       }
     }
   }
+  if (!start) {
+    line += F("; Run="); line += String(startId); line += ':';
+    line += String(seconds); line += manual ? ":1" : ":0";
+  }
   line += "\n";
-
-  f.print(line); f.close();
+  const uint32_t id = f.size() + 1;
+  if (f.print(line) == line.length() && start) runStartId[zone] = id;
+  f.close();
 }
 
 // ---------- OLED UI ----------
@@ -9117,31 +9137,75 @@ static String compactRunDetailText(const String& temp, const String& hum, const 
   return details;
 }
 
-static const char* eventLabel(const String& ev, const String& src) {
-  if (ev == "START") return "Start";
-  if (ev == "STOPPED") return "Stopped";
-  if (ev == "CANCELLED") {
-    if (src == "RAIN") return "Rain Delay";
-    if (src == "SMART") return "Smart Skip";
-    if (src == "NO_PIN") return "No Pin";
-    if (src == "BLOCKED") return "Blocked";
-    return "Cancelled";
-  }
-  if (ev == "QUEUED") {
-    if (src == "WIND") return "Wind Delay";
-    if (src == "ACTIVE RUN") return "Queued";
-    return "Queued";
-  }
-  return "Event";
+static String runDurationText(unsigned long seconds) {
+  char buf[32];
+  if (seconds >= 3600)
+    snprintf(buf, sizeof(buf), "%luh %02lum %02lus", seconds / 3600, seconds / 60 % 60, seconds % 60);
+  else if (seconds >= 60)
+    snprintf(buf, sizeof(buf), "%lum %02lus", seconds / 60, seconds % 60);
+  else
+    snprintf(buf, sizeof(buf), "%lus", seconds);
+  return String(buf);
 }
 
-static const char* eventChipClass(const String& ev) {
-  if (ev == "START") return "start";
-  if (ev == "STOPPED") return "stopped";
-  if (ev == "CANCELLED") return "cancelled";
-  if (ev == "QUEUED") return "queued";
-  return "queued";
-}
+// A row points to the latest record for a run. Keep only the last 64 rows.
+// Matching by file position handles simultaneous runs and renamed or duplicate zones.
+// Legacy CSV files have only the zone name available for pairing.
+struct RunHistory {
+  static constexpr size_t capacity = 64;
+  struct Entry {
+    uint32_t offset, startId;
+    uint16_t length;
+    bool manual, stopped;
+  };
+  Entry entries[capacity];
+  size_t count = 0;
+  bool truncated = false;
+  struct Pending { String name; uint32_t id = 0; };
+  Pending pending[MAX_ZONES];
+
+  void append(const String& line, uint32_t offset, const String& zone, bool start, bool manual) {
+    uint32_t id = start ? offset + 1 : 0;
+    unsigned long ignored;
+    const bool measured = !start && readRunTiming(line, id, ignored, manual);
+    Pending* freeSlot = nullptr;
+    for (auto& p : pending) {
+      if (!p.id || (count && p.id <= entries[0].offset)) {
+        if (!freeSlot) freeSlot = &p;
+        continue;
+      }
+      if (measured ? p.id != id : p.name != zone) continue;
+      if (start) { freeSlot = &p; break; }
+      id = p.id;
+      p.id = 0;
+      break;
+    }
+    if (start) {
+      if (!freeSlot) {
+        // Old interrupted runs may fill all slots. Retain the newest starts.
+        freeSlot = pending;
+        for (auto& p : pending) if (p.id < freeSlot->id) freeSlot = &p;
+      }
+      freeSlot->id = id;
+      freeSlot->name = zone;
+    }
+    if (!start && id) {
+      for (size_t i=count; i-- > 0;) {
+        if (entries[i].stopped || entries[i].startId != id) continue;
+        manual = entries[i].manual;
+        memmove(entries+i, entries+i+1, (count-i-1)*sizeof(Entry));
+        --count;
+        break;
+      }
+    }
+    if (count == capacity) {
+      memmove(entries, entries+1, (capacity-1)*sizeof(Entry));
+      --count;
+      truncated = true;
+    }
+    entries[count++] = {offset, id, uint16_t(line.length()), manual, !start};
+  }
+};
 
 // ---------- Event Log Page ----------
 void handleLogPage() {
@@ -9167,20 +9231,10 @@ void handleLogPage() {
   html += F("<link rel='stylesheet' href='" UI_EVENTS_URL "' ></head><body>");
 
 
-  int eventCount = 0;
-  int startCount = 0;
-  int stopCount = 0;
-  int manualRunCount = 0;
-  int scheduledRunCount = 0;
+  RunHistory history;
   String latestTs = "-";
   bool logTruncatedForPage = false;
   size_t logBytesShown = 0;
-
-  // Store only file offsets; rows are rendered individually, newest first.
-  constexpr size_t maxPageEvents = 64;
-  struct Entry { uint32_t offset; uint16_t length; bool manual, start; };
-  Entry entries[maxPageEvents];
-  size_t offsetCount = 0, nextOffset = 0;
   const size_t fileSize = f ? f.size() : 0;
   logBytesShown = min(fileSize, size_t(32768));
   logTruncatedForPage = fileSize > logBytesShown;
@@ -9211,11 +9265,8 @@ void handleLogPage() {
           if (a >= 0 && b >= 0 && c >= 0 && d >= 0 && line.indexOf(',', d + 1) >= 0) {
             String event = line.substring(b + 1, c);
             if (isRunLogEvent(event.c_str())) {
-              entries[nextOffset] = {uint32_t(lineStart), uint16_t(line.length()),
-                                     line.substring(c + 1, d) == "MANUAL", event == "START"};
-              nextOffset = (nextOffset + 1) % maxPageEvents;
-              if (offsetCount < maxPageEvents) ++offsetCount;
-              else logTruncatedForPage = true;
+              history.append(line, lineStart, line.substring(a+1,b), event == "START",
+                             line.substring(c+1,d) == "MANUAL");
               latestTs = line.substring(0, a);
             }
           }
@@ -9227,17 +9278,18 @@ void handleLogPage() {
       delay(0);
     }
   }
-  eventCount = offsetCount;
-  for (size_t n = 0; n < offsetCount; ++n) {
-    if (entries[n].start) ++startCount;
-    if (entries[n].manual) ++manualRunCount;
+  logTruncatedForPage |= history.truncated;
+  const size_t eventCount = history.count;
+  size_t stopCount = 0, manualRunCount = 0;
+  for (size_t n=0; n<eventCount; ++n) {
+    stopCount += history.entries[n].stopped;
+    manualRunCount += history.entries[n].manual;
   }
-  stopCount = eventCount - startCount;
-  scheduledRunCount = eventCount - manualRunCount;
+  const size_t scheduledRunCount = eventCount - manualRunCount;
   auto renderEvents = [&]() {
-    for (size_t n = 0; n < offsetCount; ++n) {
+    for (size_t n = eventCount; n-- > 0;) {
       if (!server.client().connected()) break;
-      const Entry& entry = entries[(nextOffset + maxPageEvents - 1 - n) % maxPageEvents];
+      const auto& entry = history.entries[n];
       if (!f.seek(entry.offset)) continue;
       line.remove(0);
       uint8_t data[256];
@@ -9261,7 +9313,7 @@ void handleLogPage() {
       String src  = line.substring(i3+1,i4);
       String rd   = line.substring(i4+1,i5);
       if (!isRunLogEvent(ev.c_str())) continue;
-      const bool isManualRunEvent = (src == "MANUAL");
+      const bool isManualRunEvent = entry.manual;
 
 
       String temp =(i6>i5)?line.substring(i5+1,i6):"";
@@ -9270,18 +9322,53 @@ void handleLogPage() {
       String cond =(i9>i8)?line.substring(i8+1,i9):"";
       String city =(i9>=0)?line.substring(i9+1):"";
 
+      String started = entry.stopped ? String() : ts;
+      String duration = "Incomplete";
+      String ended = entry.stopped ? ts : String("Unknown");
+      if (entry.stopped) {
+        uint32_t id;
+        unsigned long seconds;
+        bool manual;
+        const bool measured = readRunTiming(line, id, seconds, manual);
+        if (measured) {
+          const int suffix = city.lastIndexOf("; Run=");
+          if (suffix >= 0) city.remove(suffix);
+        }
+        if (entry.startId && entry.startId <= entry.offset && f.seek(entry.startId - 1)) {
+          char stamp[21] = {};
+          if (f.read((uint8_t*)stamp, 20) == 20 && stamp[19] == ',') {
+            stamp[19] = 0;
+            started = stamp;
+          }
+        }
+        if (measured) duration = runDurationText(seconds);
+        else if (started.length()) {
+          time_t from = parseEventTimestamp(started), to = parseEventTimestamp(ts);
+          if (from != (time_t)-1 && to >= from) duration = runDurationText(to - from);
+        }
+        if (started.length() && ts.substring(0,10) == started.substring(0,10)) ended = ts.substring(11);
+      } else {
+        for (int z=0; z<MAX_ZONES; ++z) {
+          if (!zoneActive[z] || runStartId[z] != entry.startId) continue;
+          ended = "Running";
+          duration = runDurationText((millis() - zoneStartMs[z]) / 1000UL);
+          break;
+        }
+      }
       String details = temp.length() ? compactRunDetailText(temp, hum, wind, cond, city) : "n/a";
-
+      if (rd == "Active") details = String("Delay active · ") + details;
       html += F("<tr data-manual='"); html += (isManualRunEvent ? "1" : "0");
-      html += F("'><td>"); html += htmlEscape(ts);
+      html += F("' data-stopped='"); html += entry.stopped ? "1" : "0";
+      html += F("' data-latest='"); html += htmlEscape(ts);
+      html += F("'><td data-label='Start'>"); html += started.length() ? htmlEscape(started) : String("Unknown");
       html += F("</td><td data-label='Zone'>"); html += htmlEscape(zone);
-      html += F("</td><td data-label='Event'><span class='event-chip ");
-      html += eventChipClass(ev);
-      html += F("'>");
-      html += eventLabel(ev, src);
-      html += F("</span>");
-      html += F("</td><td data-label='Source'>"); html += htmlEscape(src);
-      html += F("</td><td data-label='Rain delay'>"); html += htmlEscape(rd);
+      html += F("</td><td data-label='Duration'><strong>"); html += duration;
+      html += F("</strong></td><td data-label='");
+      html += entry.stopped ? "Stop" : "Status";
+      html += F("'>"); html += htmlEscape(ended);
+      html += F("</td><td data-label='Source'>"); html += isManualRunEvent ? "Manual" : "Scheduled";
+      if (src != "MANUAL") { html += F(" · "); html += htmlEscape(src); }
+      else if (!isManualRunEvent) html += F(" · Manual stop");
       html += F("</td><td data-label='Details'>"); html += htmlEscape(details); html += F("</td></tr>");
       delay(0);
     }
@@ -9289,48 +9376,48 @@ void handleLogPage() {
 
   html += F("<nav class='nav'><div class='in'><div class='brand'><span class='dot'></span><div class='brand-copy'><span class='brand-title'>ESP32 Irrigation</span><span class='brand-sub'>Event History</span></div></div><div class='meta'><span id='eventCountBadge' class='pill'>");
   html += String(eventCount);
-  html += F(" filtered events</span><button id='themeBtn' class='btn-ghost' title='Toggle theme'>Theme</button></div></div></nav>");
+  html += F(" runs</span><button id='themeBtn' class='btn-ghost' title='Toggle theme'>Theme</button></div></div></nav>");
   html += F("<div class='wrap'>");
-  html += F("<section class='card log-head'><div><div class='section-kicker'>System History</div><h1 class='log-title'>Irrigation run log</h1><p class='log-copy'>Manual and scheduled starts and stops only. Download CSV keeps the complete log.</p><div class='log-actions'><a class='btn' href='/'>Home</a><a class='btn btn-secondary' href='/setup'>Setup</a><a class='btn btn-secondary' href='/diagnostics'>Diagnostics</a>");
+  html += F("<section class='card log-head'><div><div class='section-kicker'>System History</div><h1 class='log-title'>Irrigation run log</h1><p class='log-copy'>Each row shows one watering run. Download CSV includes the original start and stop records.</p><div class='log-actions'><a class='btn' href='/'>Home</a><a class='btn btn-secondary' href='/setup'>Setup</a><a class='btn btn-secondary' href='/diagnostics'>Diagnostics</a>");
 
   if (hasEventLog) html += F("<a class='btn btn-secondary' href='/download/events.csv'>Download CSV</a>");
   html += F("</div></div><div class='metric-strip'>");
   html += F("<div class='metric metric-latest'><div class='metric-k'>Latest</div><div id='latestEventValue' class='metric-v'>");
   html += htmlEscape(latestTs);
   html += F("</div><div class='metric-s'>Latest run entry</div></div>");
-  html += F("<div class='metric'><div class='metric-k'>Starts</div><div id='startCountValue' class='metric-v'>");
-  html += String(startCount);
-  html += F("</div><div class='metric-s'>Run starts</div></div>");
-  html += F("<div class='metric'><div class='metric-k'>Stops</div><div id='stopCountValue' class='metric-v'>");
+  html += F("<div class='metric'><div class='metric-k'>Runs</div><div id='startCountValue' class='metric-v'>");
+  html += String(eventCount);
+  html += F("</div><div class='metric-s'>In view</div></div>");
+  html += F("<div class='metric'><div class='metric-k'>Finished</div><div id='stopCountValue' class='metric-v'>");
   html += String(stopCount);
-  html += F("</div><div class='metric-s'>Run stops</div></div>");
+  html += F("</div><div class='metric-s'>Stop recorded</div></div>");
   html += F("<div class='metric'><div class='metric-k'>Manual</div><div class='metric-v' id='manualEntries'>");
   html += String(manualRunCount);
-  html += F("</div><div class='metric-s'>Entries</div></div>");
+  html += F("</div><div class='metric-s'>Runs</div></div>");
   html += F("<div class='metric'><div class='metric-k'>Scheduled</div><div class='metric-v' id='scheduledEntries'>");
   html += String(scheduledRunCount);
-  html += F("</div><div class='metric-s'>Entries</div></div>");
+  html += F("</div><div class='metric-s'>Runs</div></div>");
   html += F("<div class='metric'><div class='metric-k'>Run Time</div><div class='metric-v'>");
   html += manualRuntime; html += F("</div><div class='metric-s'>Manual</div></div>");
   html += F("<div class='metric'><div class='metric-k'>Run Time</div><div class='metric-v'>");
   html += schedRuntime; html += F("</div><div class='metric-s'>Scheduled</div></div>");
   html += F("</div></section>");
-  html += F("<div class='section-head'><div><div class='section-kicker'>Audit Trail</div><h2>Recent runs</h2></div><p class='section-note'>Newest first. Filters apply to entries only. Runtime totals stay unchanged.</p></div>");
+  html += F("<div class='section-head'><div><div class='section-kicker'>Audit Trail</div><h2>Recent runs</h2></div><p class='section-note'>Newest first. Filters apply to runs only. Runtime totals stay unchanged.</p></div>");
 
   if (logTruncatedForPage) {
-    html += F("<section class='card'><p class='section-note'>Showing up to 64 recent entries from the last ");
+    html += F("<section class='card'><p class='section-note'>Showing up to 64 recent runs from the last ");
     html += String(logBytesShown / 1024);
     html += F(" KB of the event log to keep the page responsive. Use Download CSV for the complete log.</p></section>");
 
   }
-  html += F("<section class='card'><div class='toolbar'><input type='search' id='findEvent' aria-label='Filter events' placeholder='Filter by zone, date or source'><form method='POST' action='/clearevents' id='clearLog'><button class='btn btn-danger' type='submit'>Clear Events</button></form><form method='POST' action='/stopall' id='stopRuns'><button class='btn btn-warn' type='submit'>Stop All</button></form><label class='filter-toggle'><input id='hideManualRuns' type='checkbox'><span>Hide Manual Starts/Stops<small>Filter manual run entries from this view</small></span></label></div><div class='table-wrap'><table><thead><tr>");
-  html += F("<th>Time</th><th>Zone</th><th>Event</th><th>Source</th><th>Rain Delay</th><th>Details</th></tr></thead><tbody>");
+  html += F("<section class='card'><div class='toolbar'><input type='search' id='findEvent' aria-label='Filter events' placeholder='Filter by zone, date or source'><form method='POST' action='/clearevents' id='clearLog'><button class='btn btn-danger' type='submit'>Clear Events</button></form><form method='POST' action='/stopall' id='stopRuns'><button class='btn btn-warn' type='submit'>Stop All</button></form><label class='filter-toggle'><input id='hideManualRuns' type='checkbox'><span>Hide manual runs</span></label></div><div class='table-wrap'><table><thead><tr>");
+  html += F("<th>Start</th><th>Zone</th><th>Duration</th><th>Stop</th><th>Source</th><th>Details</th></tr></thead><tbody>");
 
   flush();
   renderEvents();
   if (f) f.close();
   html += F("<tr id='events-empty-row'"); html += (eventCount == 0 ? "" : " hidden");
-  html += F("><td colspan='6' class='empty-state'>No manual or scheduled run entries are available yet. Starts and stops will appear here after the controller records them.</td></tr>");
+  html += F("><td colspan='6' class='empty-state'>No runs recorded yet.</td></tr>");
   html += F("</tbody></table></div></section></div>");
   html += F("<script>");
   html += F("function applyTheme(t){document.documentElement.setAttribute('data-theme',t==='dark'?'dark':'light');}");
@@ -9349,17 +9436,17 @@ document.getElementById('stopRuns').onsubmit=async e=>{
   html += F("const manualFilterKey='eventsHideManualRuns';");
   html += F("const hideManualBox=document.getElementById('hideManualRuns');");
   html += F("const rows=[...document.querySelectorAll('tbody tr[data-manual]')];rows.forEach(row=>row.dataset.search=[...row.cells].map(c=>c.textContent).join(' ').toLowerCase());");
-  html += F("function refreshEventView(){const hideManual=!!hideManualBox?.checked;const term=query.value.trim().toLowerCase();let manuals=0;let visible=0,starts=0,stops=0;let latest='-';");
-  html += F("rows.forEach(row=>{const isManual=row.dataset.manual==='1';const keep=!(hideManual&&isManual)&&row.dataset.search.includes(term);row.hidden=!keep;if(!keep)return;visible++;if(isManual)manuals++;const cells=row.cells;if(visible===1&&cells[0])latest=cells[0].textContent.trim();const ev=(cells[2]?.textContent||'').trim().toUpperCase();if(ev==='START')starts++;else if(ev==='STOPPED')stops++;});");
+  html += F("function refreshEventView(){const hideManual=!!hideManualBox?.checked;const term=query.value.trim().toLowerCase();let manuals=0;let visible=0,stops=0;let latest='-';");
+  html += F("rows.forEach(row=>{const isManual=row.dataset.manual==='1';const keep=!(hideManual&&isManual)&&row.dataset.search.includes(term);row.hidden=!keep;if(!keep)return;visible++;if(isManual)manuals++;if(visible===1)latest=row.dataset.latest;if(row.dataset.stopped==='1')stops++;});");
   html += F("const empty=document.getElementById('events-empty-row'); if(empty) empty.hidden=visible!==0;");
   html += F(R"UI(
 document.getElementById('manualEntries').textContent=manuals;
 document.getElementById('scheduledEntries').textContent=visible-manuals;
 empty.cells[0].textContent=rows.length?'No matching runs. Try another filter.':'No runs recorded yet.';
 )UI");
-  html += F("const badge=document.getElementById('eventCountBadge'); if(badge) badge.textContent=visible+' of '+rows.length+' events';");
+  html += F("const badge=document.getElementById('eventCountBadge'); if(badge) badge.textContent=visible+' of '+rows.length+' runs';");
   html += F("const latestEl=document.getElementById('latestEventValue'); if(latestEl) latestEl.textContent=latest;");
-  html += F("const startEl=document.getElementById('startCountValue'); if(startEl) startEl.textContent=String(starts);");
+  html += F("const startEl=document.getElementById('startCountValue'); if(startEl) startEl.textContent=String(visible);");
   html += F("const stopEl=document.getElementById('stopCountValue'); if(stopEl) stopEl.textContent=String(stops);}");
   html += F("if(hideManualBox){hideManualBox.checked=localStorage.getItem(manualFilterKey)==='1';hideManualBox.addEventListener('change',()=>{localStorage.setItem(manualFilterKey,hideManualBox.checked?'1':'0');refreshEventView();});refreshEventView();}");
   html += F("function addRipple(e){const t=e.currentTarget; if(t.disabled) return; const rect=t.getBoundingClientRect();");
@@ -10665,7 +10752,7 @@ void handleClearEvents() {
   totalScheduledRuntimeSec = 0;
   totalManualRuntimeSec = 0;
   if (LittleFS.exists("/events.csv")) {
-    LittleFS.remove("/events.csv");
+    if (LittleFS.remove("/events.csv")) memset(runStartId, 0, sizeof(runStartId));
   }
   server.sendHeader("Location", "/events", true);
   server.send(302, "text/plain", "");
